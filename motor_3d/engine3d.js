@@ -757,7 +757,8 @@ function drawClose(sc, u, t) {
   ctx.save(); ctx.translate(W / 2, 690); ctx.scale(k(1), k(1)); ctx.font = 'italic 112px Anton'; strokeText('EN CASTELLÓN?', 0, 0, LIME, 14); ctx.restore();
   ctx.save(); ctx.translate(W / 2, 860); ctx.rotate(-.03); ctx.scale(k(2), k(2)); ctx.transform(1, 0, -.15, 1, 0, 0);
   ctx.fillStyle = LIME; ctx.fillRect(-470, -58, 940, 116); ctx.strokeStyle = '#000'; ctx.lineWidth = 8; ctx.strokeRect(-470, -58, 940, 116);
-  ctx.font = 'italic 70px Anton'; ctx.fillStyle = '#000'; ctx.fillText('ÚNETE AL GRUPO DE WHATSAPP', 0, 4); ctx.restore();
+  { const cta = 'ÚNETE A NUESTRA COMUNIDAD DE WHATSAPP'; let fs = 70; ctx.font = `italic ${fs}px Anton`; while (ctx.measureText(cta).width > 880) { fs -= 2; ctx.font = `italic ${fs}px Anton`; }
+    ctx.fillStyle = '#000'; ctx.fillText(cta, 0, 4); } ctx.restore();
   ctx.globalAlpha = clamp((tt - .7) / .3, 0, 1);
   ctx.font = 'italic 800 54px "Barlow Condensed"'; ctx.fillStyle = '#fff';
   ctx.fillText('PACHANGAS DE 1 HORA · TÚ VIENES Y JUEGAS', W / 2, 1020);
