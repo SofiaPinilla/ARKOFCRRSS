@@ -103,9 +103,18 @@ def build_audio(spec, wav_out):
     mix = voice * 1.0 + music * duck * .55
     # whooshes en transiciones
     w = whoosh(); start = 0
-    for d in durs[:-1]:
+    for j, d in enumerate(durs[:-1]):
         start += d; i = int((start - .25) * SR)
-        mix[i:i + len(w)] += w[:len(mix) - i] * .5
+        if not spec['scenes'][j + 1].get('noWipe'): mix[i:i + len(w)] += w[:len(mix) - i] * .5
+    # tic-tac de la cuenta atrás en las pausas
+    start = 0
+    for j, d in enumerate(durs):
+        if spec['scenes'][j].get('freeze'):
+            for q in range(int(d)):
+                i = int((start + q) * SR); L = int(.06 * SR); tt = np.arange(L) / SR
+                tick = (np.sin(2 * np.pi * 1900 * tt) * np.exp(-tt * 90)).astype(np.float32) * .5
+                mix[i:i + L] += tick[:max(0, min(L, len(mix) - i))]
+        start += d
     fade = int(.6 * SR); mix[-fade:] *= np.linspace(1, 0, fade)
     raw = os.path.join(ROOT, 'audio', spec['id'] + '_raw.f32')
     mix.astype(np.float32).tofile(raw)
