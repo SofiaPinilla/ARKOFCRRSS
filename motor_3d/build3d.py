@@ -3,6 +3,8 @@ import numpy as np
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 from specs3d import F5, F7, DEMO, F7POS, F5_25, F5_26, F5_27
+from specs_pov import POV01
+from specs_dic3d import V as VD3
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SR = 44100; FPS = 30
@@ -158,7 +160,7 @@ def render(spec, frames_only=None, out_dir='out'):
 
 if __name__ == '__main__':
     which = sys.argv[1]
-    spec = {'f5': F5, 'f7': F7, 'demo': DEMO, 'f7pos': F7POS, 'f5_25': F5_25, 'f5_26': F5_26, 'f5_27': F5_27}[which]
+    spec = VD3.get(which) or {'f5': F5, 'f7': F7, 'demo': DEMO, 'f7pos': F7POS, 'f5_25': F5_25, 'f5_26': F5_26, 'f5_27': F5_27, 'pov01': POV01}[which]
     if len(sys.argv) > 2:
         render(spec, frames_only=[int(x) for x in sys.argv[2].split(',')], out_dir='test')
     else:

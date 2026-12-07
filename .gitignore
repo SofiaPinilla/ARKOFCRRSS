@@ -1,0 +1,9 @@
+__pycache__/
+motor_3d/node_modules/
+motor_3d/out/
+motor_3d/test/
+motor_3d/audio/
+motor_3d/package-lock.json
+motor_v3/out/
+motor_v3/takes/
+motor_v3/specs_dic.json

@@ -410,7 +410,7 @@ function drawCTA(t, seg) {
   drawDimField(t, 1 + 0.012 * lt);
   const k1 = clamp((lt - tt[0]) / 0.18, 0, 1);
   if (k1 > 0) { ctx.save(); ctx.globalAlpha = clamp(k1 * 3, 0, 1); ctx.drawImage(BAND_C, 0, 0); ctx.restore(); }
-  const l1 = F5 ? '¿QUIERES JUGAR A FÚTBOL 5' : FS ? '¿QUIERES JUGAR FÚTBOL SALA' : '¿QUIERES JUGAR F7', l2 = F5 ? 'EN CASTELLÓN?' : 'SIN TENER EQUIPO?';
+  const l1 = F5 ? '¿QUIERES JUGAR A FÚTBOL 5' : FS ? '¿QUIERES JUGAR A FÚTBOL SALA' : '¿QUIERES JUGAR A FÚTBOL 7', l2 = 'EN CASTELLÓN?';
   if (k1 > 0) { const sc = lerp(1.3, 1, easeOut(k1)); ctx.save(); ctx.translate(530, 585); ctx.scale(sc, sc); anton(l1, 0, 0, fitFont(l1, 'Anton', 116, 960), '#fff', 11); ctx.restore(); }
   const k2 = clamp((lt - tt[1]) / 0.2, 0, 1);
   if (k2 > 0) { ctx.save(); ctx.globalAlpha = clamp(k2 * 2, 0, 1); anton(l2, 530 + (1 - easeOut(k2)) * 500, 745, 116, LIME, 11); ctx.restore(); }
@@ -418,7 +418,7 @@ function drawCTA(t, seg) {
   if (k3 > 0) {
     ctx.save(); ctx.translate(540, 950); ctx.scale(lerp(0.6, 1, backOut(k3)), lerp(0.6, 1, backOut(k3))); ctx.globalAlpha = clamp(k3 * 2, 0, 1);
     ctx.fillStyle = LIME; ctx.beginPath(); ctx.moveTo(-430, -44); ctx.lineTo(446, -44); ctx.lineTo(430, 44); ctx.lineTo(-446, 44); ctx.fill();
-    anton('ÚNETE AL GRUPO DE WHATSAPP', 0, 3, 66, BLACK, 0, 'center', -0.18, false); ctx.restore();
+    anton('ÚNETE A NUESTRA COMUNIDAD DE WHATSAPP', 0, 3, fitFont('ÚNETE A NUESTRA COMUNIDAD DE WHATSAPP', 'Anton', 66, 840), BLACK, 0, 'center', -0.18, false); ctx.restore();
     const k4 = clamp((lt - tt[2] - 0.25) / 0.2, 0, 1);
     ctx.save(); ctx.globalAlpha = k4; ctx.font = 'italic 800 44px BarlowC'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = 6; ctx.strokeStyle = BLACK; ctx.lineJoin = 'round';
@@ -433,9 +433,9 @@ function drawCTA(t, seg) {
     ctx.fillStyle = LIME; ctx.beginPath(); ctx.moveTo(-290, -52); ctx.lineTo(312, -52); ctx.lineTo(296, 52); ctx.lineTo(-306, 52); ctx.fill();
     anton('ENLACE EN LA BIO', 0, 4, 84, BLACK, 0, 'center', -0.18, false); ctx.restore();
     const bob = Math.abs(Math.sin((lt - tt[3]) * 5)) * 18;
-    if (F5) { ctx.save(); ctx.globalAlpha = clamp(k5 * 2, 0, 1); ctx.font = 'italic 800 58px BarlowC'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (true) { ctx.save(); ctx.globalAlpha = clamp(k5 * 2, 0, 1); ctx.font = 'italic 800 58px BarlowC'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.lineWidth = 8; ctx.strokeStyle = BLACK; ctx.lineJoin = 'round'; ctx.strokeText('O ESCRÍBENOS POR DM', 540, 1412); ctx.fillStyle = '#fff'; ctx.fillText('O ESCRÍBENOS POR DM', 540, 1412); ctx.restore(); }
-    ctx.save(); ctx.globalAlpha = clamp(k5 * 2, 0, 1); ctx.translate(548, (F5 ? 1520 : 1430) - bob);
+    ctx.save(); ctx.globalAlpha = clamp(k5 * 2, 0, 1); ctx.translate(548, 1520 - bob);
     ctx.fillStyle = LIME; ctx.strokeStyle = BLACK; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, -28); ctx.lineTo(34, 22); ctx.lineTo(-34, 22); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   }
 }

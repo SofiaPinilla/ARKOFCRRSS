@@ -70,16 +70,30 @@ function ballTexture() {
   for (const [x, y] of pts) { g.beginPath(); for (let i = 0; i < 5; i++) { const a = i / 5 * 7 - 1.5; g.lineTo(x + 15 * Math.cos(a), y + 13 * Math.sin(a)); } g.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+// Valla LED: dos paneles (lima/negro y negro/blanco) que se repiten a lo largo del muro.
+// En cada fotograma se desliza un panel hacia la izquierda cada BOARD_STEP s, como la publicidad real de los estadios.
+const BOARD_PANEL_M = 9, BOARD_STEP = 2.6, BOARD_SLIDE = .55;
+let boardTex = null, boardRepeat = 1;
 function boardTexture() {
-  const c = document.createElement('canvas'); c.width = 8192; c.height = 72;
-  const g = c.getContext('2d'); g.fillStyle = '#163d22'; g.fillRect(0, 0, 8192, 72);
-  g.font = 'italic 44px Anton'; g.textBaseline = 'middle';
-  let x = 20;
-  while (x < 8000) {
-    g.fillStyle = LIME; g.fillText('PARTIDOS DE FÚTBOL CASTELLÓN', x, 34); x += g.measureText('PARTIDOS DE FÚTBOL CASTELLÓN').width + 40;
-    g.fillStyle = '#ffffff'; g.fillText('PARTIDOS DE FÚTBOL CASTELLÓN', x, 34); x += g.measureText('PARTIDOS DE FÚTBOL CASTELLÓN').width + 40;
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; return t;
+  const PW = 1440, PH = 144, c = document.createElement('canvas'); c.width = PW * 2; c.height = PH;
+  const g = c.getContext('2d'); g.textBaseline = 'middle'; g.textAlign = 'center';
+  const txt = 'PARTIDOS DE FÚTBOL CASTELLÓN';
+  const panels = [['#C6FB02', '#0b0d0c'], ['#0b0d0c', '#ffffff']];
+  panels.forEach(([bg, fg], i) => {
+    const x0 = i * PW; g.fillStyle = bg; g.fillRect(x0, 0, PW, PH);
+    let fs = 96; g.font = `italic ${fs}px Anton`; while (g.measureText(txt).width > PW - 140) { fs -= 2; g.font = `italic ${fs}px Anton`; }
+    g.fillStyle = fg; g.fillText(txt, x0 + PW / 2, PH / 2 + 4);
+    // balón y franja de color en los extremos del panel
+    g.fillStyle = i ? '#C6FB02' : '#0b0d0c'; g.fillRect(x0, 0, 10, PH); g.fillRect(x0 + PW - 10, 0, 10, PH);
+    // rejilla de píxeles LED
+    g.fillStyle = 'rgba(0,0,0,0.13)'; for (let y = 0; y < PH; y += 6) g.fillRect(x0, y, PW, 2);
+  });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+}
+function boardOffset(t) {
+  // paso n completado + fracción del deslizamiento en curso (ease)
+  const n = Math.floor(t / BOARD_STEP), f = clamp((t - n * BOARD_STEP) / BOARD_SLIDE, 0, 1);
+  return (n + ease(f)) * .5;   // medio ciclo de textura = un panel
 }
 function windowTexture(seed) {
   const c = document.createElement('canvas'); c.width = 64; c.height = 128;
@@ -123,8 +137,8 @@ function buildStadium() {
 
   // muro + vallas publicitarias (lado lejano)
   const zWall = -Wd / 2 - 3;
-  const bt = boardTexture(); bt.repeat.set(1, 1);
-  const board = new THREE.Mesh(new THREE.BoxGeometry(L + 60, .9, .2), [lam(0x163d22), lam(0x163d22), lam(0x163d22), lam(0x163d22), new THREE.MeshLambertMaterial({ map: bt }), lam(0x163d22)]);
+  const bt = boardTexture(); const bLen = L + 60; boardRepeat = bLen / (2 * BOARD_PANEL_M); bt.repeat.set(boardRepeat, 1); boardTex = bt;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(bLen, .9, .2), [lam(0x111311), lam(0x111311), lam(0x111311), lam(0x111311), new THREE.MeshBasicMaterial({ map: bt, toneMapped: false }), lam(0x111311)]);
   board.position.set(0, .45, zWall); board.castShadow = true; scene.add(board);
   // gradas
   const steps = 6, sw = L + 50;
@@ -429,7 +443,8 @@ function ballAtOwner(sc, id, u) {
   const f = sc.facing && sc.facing[id] ? sc.facing[id] : null;
   if (d < 1e-3) { if (f) { dx = f[0]; dz = f[1]; } else { dx = sc.attackDir || 1; dz = 0; } }
   const n = Math.hypot(dx, dz) || 1;
-  return [p[0] + dx / n * .42, p[1] + dz / n * .42];
+  const off = (sc.pov && id === sc.pov.id) ? (sc.pov.ballLead ?? 1.7) : .42;
+  return [p[0] + dx / n * off, p[1] + dz / n * off];
 }
 
 // ---------- montaje ----------
@@ -511,8 +526,13 @@ export function frame(i) {
     camState.x += (wantX - camState.x) * a; camState.z += (wantZ - camState.z) * a; camState.k += (zoom - camState.k) * a * .6;
     c.x = camState.x; c.z = camState.z; c.dist *= camState.k; c.h *= camState.k;
   }
-  const cx = c.x + Math.sin(c.yaw) * c.dist, cz = c.z + Math.cos(c.yaw) * c.dist;
-  camera.position.set(cx, c.h, cz); camera.lookAt(c.x - Math.sin(c.yaw) * 1.5, 0, c.z - Math.cos(c.yaw) * 1.5);
+  let povEye = null;
+  if (sc.pov) povEye = povCamera(sc, u, t, si, bs);
+  else {
+    if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
+    const cx = c.x + Math.sin(c.yaw) * c.dist, cz = c.z + Math.cos(c.yaw) * c.dist;
+    camera.position.set(cx, c.h, cz); camera.lookAt(c.x - Math.sin(c.yaw) * 1.5, 0, c.z - Math.cos(c.yaw) * 1.5);
+  }
   const dcam = Math.hypot(c.dist, c.h); scene.fog.near = Math.max(45, dcam * 1.4); scene.fog.far = scene.fog.near + 100;
   sun.position.set(c.x + 14, 30, c.z + 22); sun.target.position.set(c.x, 0, c.z); sun.target.updateMatrixWorld();
 
@@ -520,7 +540,7 @@ export function frame(i) {
   for (const id of S.ids) {
     const P = players[id]; const p = posAt(sc, id, u);
     if (!p || (sc.show && !sc.show.includes(id))) { P.g.visible = false; continue; }
-    P.g.visible = true;
+    P.g.visible = true; P.upper.visible = !(sc.pov && sc.pov.id === id);
     const key = id;
     const prev = lastPos[key];
     let speed = 0;
@@ -583,6 +603,7 @@ export function frame(i) {
     coneMesh.position.set(p[0], .025, p[1]); coneMesh.rotation.z = Math.atan2(cn.dir[1], cn.dir[0]) * -1; coneMesh.material.opacity = .35 * Math.min(1, k * 2);
   }
 
+  if (boardTex) boardTex.offset.x = boardOffset(t);
   renderer.render(scene, camera);
   ctx.clearRect(0, 0, W, H);
   ctx.drawImage(cv3, 0, 0);
@@ -590,11 +611,97 @@ export function frame(i) {
   const vg = ctx.createRadialGradient(W / 2, H * .5, H * .35, W / 2, H * .5, H * .75);
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.38)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
 
+  if (sc.pov) drawPovFx(sc, u, t);
   if (sc.type === 'tip') drawTip(sc, u, t);
+  if (sc.type === 'povhook') drawPovHook(sc, u, t);
   if (sc.type === 'hook') drawHook(sc, u, t);
   if (sc.type === 'close') drawClose(sc, u, t);
   drawTransition(t);
   return out.toDataURL('image/jpeg', .9);
+}
+
+
+// ---------- POV (primera persona) ----------
+// sc.pov = {id, look:[{u, at:'ball'|id|[x,z]}], sway:[{u0,u1,amt}], ballLead, eye, pitchDist, fov}
+let povState = null;
+function povTarget(sc, ref, u, bs) {
+  if (ref === 'ball') { if (!bs) return null; return bs.tx !== undefined ? [lerp(bs.x, bs.tx, .5), lerp(bs.z, bs.tz, .5)] : [bs.x, bs.z]; }
+  if (typeof ref === 'string') return posAt(sc, ref, u);
+  return ref;
+}
+function povCamera(sc, u, t, si, bs) {
+  const P = sc.pov, me = posAt(sc, P.id, u);
+  let ref = 'ball'; for (const k of (P.look || [])) if (u >= k.u) ref = k.at;
+  let tg = povTarget(sc, ref, u, bs) || [me[0] + 5, me[1]];
+  let want = Math.atan2(tg[1] - me[1], tg[0] - me[0]);
+  if (Math.hypot(tg[0] - me[0], tg[1] - me[1]) < 1.2) want = povState ? povState.yaw : 0;   // balón en los pies: no girar
+  for (const w of (P.sway || [])) if (u > w.u0 && u < w.u1) want += w.amt * Math.sin(Math.PI * (u - w.u0) / (w.u1 - w.u0));
+  const cont = povState && povState.si === si - 1 || (povState && povState.si === si);
+  if (!povState || (!cont && !P.keep)) povState = { yaw: want, x: me[0], z: me[1], si, bob: 0 };
+  let d = want - povState.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  povState.yaw += d * (P.smooth ?? .12); povState.si = si;
+  const prev = lastPos['__pov']; let sp = 0; if (prev && prev.si === si) sp = Math.hypot(me[0] - prev.x, me[1] - prev.z) * FPS;
+  lastPos['__pov'] = { x: me[0], z: me[1], si };
+  povState.bob += sp / FPS * 2.6;
+  const amp = clamp(sp / 6, 0, 1);
+  const eye = (P.eye ?? 1.85) + Math.abs(Math.sin(povState.bob)) * .07 * amp;
+  const side = Math.sin(povState.bob) * .05 * amp;
+  // golpeo del protagonista: pequeño cabeceo de cámara
+  let dip = 0; for (const e of (sc.ball || [])) if ((e.type === 'pass' || e.type === 'shot') && (e.kicker || e.from) === P.id) dip += .35 * Math.exp(-Math.pow((u - e.t0) * sc.dur / .12, 2));
+  const fx = Math.cos(povState.yaw), fz = Math.sin(povState.yaw);
+  const fov = P.fov ?? 74; if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  camera.position.set(me[0] + fx * .12 - fz * side, eye, me[1] + fz * .12 + fx * side);
+  const pd = P.pitchDist ?? 5.2;
+  camera.lookAt(me[0] + fx * pd, -dip, me[1] + fz * pd);
+  camera.rotation.z += Math.sin(povState.bob * .5) * .012 * amp;
+  return me;
+}
+function drawPovFx(sc, u, t) {
+  // marco de "cámara en mano": esquinas y punto REC
+  ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 6; const m = 34, l = 70;
+  for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) { ctx.beginPath(); ctx.moveTo(x, y + sy * l); ctx.lineTo(x, y); ctx.lineTo(x + sx * l, y); ctx.stroke(); }
+  ctx.restore();
+  // decisiones A / B
+  for (const dc of (sc.decisions || [])) {
+    if (u < dc.t0 || u > (dc.t1 ?? 1)) continue;
+    const tt = (u - dc.t0) * sc.dur, picked = u >= dc.tPick, kp = clamp((u - dc.tPick) * sc.dur / .3, 0, 1);
+    const fadeOut = 1 - clamp(((u - (dc.t1 ?? 1)) * sc.dur + .3) / .3, 0, 1);
+    ctx.save(); ctx.globalAlpha = fadeOut;
+    if (!picked) { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 0, W, H); }
+    const y0 = dc.y ?? 1230;
+    [['A', dc.a], ['B', dc.b]].forEach(([k, txt], i) => {
+      const ki = easeOutBack(clamp((tt - i * .12) / .35, 0, 1)); if (ki <= 0) return;
+      const good = dc.pick === k, x = W / 2 + (i ? 255 : -255);
+      ctx.save(); ctx.translate(x, y0); ctx.scale(ki * (picked && good ? 1 + .12 * easeOutBack(kp) : 1), ki * (picked && good ? 1 + .12 * easeOutBack(kp) : 1)); ctx.rotate(i ? .03 : -.03);
+      ctx.globalAlpha = fadeOut * (picked && !good ? 1 - .55 * kp : 1);
+      ctx.transform(1, 0, -.12, 1, 0, 0);
+      ctx.fillStyle = picked && good ? LIME : 'rgba(10,12,11,0.92)'; ctx.fillRect(-225, -95, 450, 190);
+      ctx.lineWidth = 8; ctx.strokeStyle = picked && good ? '#000' : LIME; ctx.strokeRect(-225, -95, 450, 190);
+      ctx.fillStyle = picked && good ? '#000' : LIME; ctx.font = 'italic 64px Anton'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(k, 0, -45);
+      let fs = 76; ctx.font = `italic ${fs}px Anton`; while (ctx.measureText(txt).width > 400) { fs -= 4; ctx.font = `italic ${fs}px Anton`; }
+      ctx.fillStyle = picked && good ? '#000' : '#fff'; ctx.fillText(txt, 0, 30);
+      ctx.restore();
+      if (picked && !good) { const s2 = 70 * easeOutBack(kp); ctx.save(); ctx.globalAlpha = fadeOut; ctx.lineCap = 'round'; for (const [lw, cc] of [[28, '#000'], [15, '#ff3b3b']]) { ctx.lineWidth = lw; ctx.strokeStyle = cc; ctx.beginPath(); ctx.moveTo(x - s2, y0 - s2); ctx.lineTo(x + s2, y0 + s2); ctx.moveTo(x + s2, y0 - s2); ctx.lineTo(x - s2, y0 + s2); ctx.stroke(); } ctx.restore(); }
+    });
+    // cuenta atrás antes de elegir
+    if (!picked) { const left = (dc.tPick - u) / (dc.tPick - dc.t0); ctx.lineWidth = 14; ctx.strokeStyle = LIME; ctx.beginPath(); ctx.arc(W / 2, y0 - 200, 46, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'italic 56px Anton'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; strokeText('?', W / 2, y0 - 197, '#fff', 10); }
+    ctx.restore(); ctx.textAlign = 'left';
+  }
+}
+function drawPovHook(sc, u, t) {
+  const tt = u * sc.dur;
+  const gr = ctx.createLinearGradient(0, 0, 0, 900); gr.addColorStop(0, 'rgba(0,0,0,0.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, W, 900);
+  sportTag();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const k = i => easeOutBack(clamp((tt - .1 - i * .3) / .4, 0, 1));
+  ctx.save(); ctx.translate(W / 2, 400); ctx.rotate(-.05); ctx.scale(k(0), k(0)); ctx.font = 'italic 190px Anton'; ctx.transform(1, 0, -.12, 1, 0, 0);
+  const bw = ctx.measureText('POV').width + 80; ctx.fillStyle = LIME; ctx.fillRect(-bw / 2, -100, bw, 200); ctx.lineWidth = 10; ctx.strokeStyle = '#000'; ctx.strokeRect(-bw / 2, -100, bw, 200);
+  ctx.fillStyle = '#000'; ctx.fillText('POV', 0, 8); ctx.restore();
+  const fit = (txt, size) => { let s = size; ctx.font = `italic ${s}px Anton`; while (ctx.measureText(txt).width > 980) { s -= 4; ctx.font = `italic ${s}px Anton`; } };
+  ctx.save(); ctx.translate(W / 2, 600); ctx.scale(k(1), k(1)); fit(sc.l1, 100); strokeText(sc.l1, 0, 0, '#fff', 14); ctx.restore();
+  ctx.save(); ctx.translate(W / 2, 720); ctx.scale(k(2), k(2)); fit(sc.l2, 100); strokeText(sc.l2, 0, 0, LIME, 14); ctx.restore();
+  ctx.textAlign = 'left';
 }
 
 // ---------- HUD ----------
@@ -628,7 +735,7 @@ function drawTip(sc, u, t) {
   const lab = sc.labels || {};
   const items = [];
   for (const id in lab) { const p = posAt(sc, id, u); if (!p) continue; const [x, y, z] = project(p[0], 2.45, p[1]); items.push({ id, x, y, txt: lab[id] }); }
-  for (const it of items) drawLabel(it.x, it.y, it.txt, it.id === sc.me);
+  for (const it of items) { if (sc.pov && it.id === sc.pov.id) continue; drawLabel(it.x, sc.pov ? Math.max(it.y, 470) : it.y, it.txt, it.id === sc.me); }
   // posiciones marcadas (campo completo)
   if (sc.positions && S.roles) for (const id of S.ids) {
     if (lab[id] || (sc.show && !sc.show.includes(id))) continue;
@@ -639,7 +746,7 @@ function drawTip(sc, u, t) {
   }
   // bocadillos
   for (const b of (sc.bubbles || [])) if (u > b.t0 && u < b.t1) {
-    const p = posAt(sc, b.id, u); const [x, y] = project(p[0], 2.6, p[1]);
+    const p = posAt(sc, b.id, u); let [x, y] = project(p[0], 2.6, p[1]); if (sc.pov) y = Math.max(y, 600);
     const k = easeOutBack(clamp((u - b.t0) * sc.dur / .3, 0, 1)); bubble(x + 40, y - 95, b.txt, k);
   }
   // zonas: texto
@@ -655,7 +762,7 @@ function drawTip(sc, u, t) {
   ctx.font = 'italic 92px Anton'; ctx.textBaseline = 'alphabetic'; strokeText(sc.title, 0, 0, LIME, 16);
   const tw = ctx.measureText(sc.title).width; ctx.fillStyle = '#000'; ctx.fillRect(-2, 16, Math.min(220, tw) + 4, 16); ctx.fillStyle = LIME; ctx.fillRect(0, 18, Math.min(216, tw), 11);
   ctx.restore();
-  subtitle(sc.sub, clamp(u * sc.dur / .35, 0, 1));
+  subtitle(sc.sub, clamp(u * sc.dur / .35, 0, 1), sc.subY);
 }
 function drawLabel(x, y, txt, me) {
   ctx.font = 'italic 800 40px "Barlow Condensed"'; const w = ctx.measureText(txt).width + 34, h = 54;
@@ -711,11 +818,11 @@ function goalText(k, t) {
   ctx.lineJoin = 'round'; ctx.strokeStyle = '#000'; ctx.lineWidth = 26; ctx.strokeText('¡GOOOL!', 0, 0); ctx.fillStyle = LIME; ctx.fillText('¡GOOOL!', 0, 0);
   ctx.restore(); ctx.textAlign = 'left';
 }
-function subtitle(lines, k) {
+function subtitle(lines, k, Y) {
   if (!lines) return;
   ctx.font = 'italic 800 64px "Barlow Condensed"';
   const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 90, h = 80 * lines.length + 40;
-  const x = (W - w) / 2, y = 1440 + (1 - easeOut(k)) * 40;
+  const x = (W - w) / 2, y = (Y ?? 1440) + (1 - easeOut(k)) * 40;
   ctx.globalAlpha = k;
   ctx.save(); ctx.translate(x, y); ctx.transform(1, 0, -.12, 1, 0, 0);
   ctx.fillStyle = 'rgba(8,10,9,0.92)'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = LIME; ctx.fillRect(0, 0, 16, h);
