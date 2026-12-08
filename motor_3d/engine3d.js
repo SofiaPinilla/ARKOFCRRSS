@@ -62,13 +62,48 @@ function grassTexture(L, Wd, sport) {
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
+// Balón clásico (icosaedro truncado): 12 pentágonos negros y 20 hexágonos blancos con costuras.
+// Se pinta en una textura equirectangular comprobando, para cada píxel, si cae dentro del pentágono
+// del vértice del icosaedro más cercano (vértices del pentágono a 1/3 de cada arista).
 function ballTexture() {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
-  const g = c.getContext('2d'); g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, 256, 128);
-  g.fillStyle = '#1a1a1a';
-  const pts = [[30, 30], [95, 64], [160, 28], [225, 64], [60, 100], [190, 104], [128, 120], [0, 64]];
-  for (const [x, y] of pts) { g.beginPath(); for (let i = 0; i < 5; i++) { const a = i / 5 * 7 - 1.5; g.lineTo(x + 15 * Math.cos(a), y + 13 * Math.sin(a)); } g.fill(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const TW = 1024, TH = 512, c = document.createElement('canvas'); c.width = TW; c.height = TH;
+  const g = c.getContext('2d'), img = g.createImageData(TW, TH), d = img.data;
+  const ph = (1 + Math.sqrt(5)) / 2, raw = [[-1, ph, 0], [1, ph, 0], [-1, -ph, 0], [1, -ph, 0], [0, -1, ph], [0, 1, ph], [0, -1, -ph], [0, 1, -ph], [ph, 0, -1], [ph, 0, 1], [-ph, 0, -1], [-ph, 0, 1]];
+  const V = raw.map(v => { const n = Math.hypot(...v); return v.map(x => x / n); });
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  // para cada vértice: los 5 vecinos → vértices del pentágono en el plano tangente, ordenados por ángulo
+  const pent = V.map(v => {
+    const nb = V.filter(w => w !== v).sort((a, b) => dot(b, v) - dot(a, v)).slice(0, 5);
+    const ex = Math.abs(v[0]) < .9 ? [1, 0, 0] : [0, 1, 0];
+    let e1 = [ex[0] - v[0] * dot(ex, v), ex[1] - v[1] * dot(ex, v), ex[2] - v[2] * dot(ex, v)]; const n1 = Math.hypot(...e1); e1 = e1.map(x => x / n1);
+    const e2 = [v[1] * e1[2] - v[2] * e1[1], v[2] * e1[0] - v[0] * e1[2], v[0] * e1[1] - v[1] * e1[0]];
+    const pts = nb.map(w => { const q = [v[0] + (w[0] - v[0]) / 3, v[1] + (w[1] - v[1]) / 3, v[2] + (w[2] - v[2]) / 3]; const k = 1 / dot(q, v); return [dot(q, e1) * k, dot(q, e2) * k]; })
+      .sort((a, b) => Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+    return { v, e1, e2, pts };
+  });
+  const NB = V.map(v => V.map((w, i) => [i, dot(v, w)]).filter(([i, dd]) => dd < .999).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([i]) => i));
+  const CR = V.map(a => V.map(b => { const c2 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; const n = Math.hypot(...c2) || 1; return c2.map(x => x / n); }));
+  const edgeDist = (P, x, y) => { let m = 1e9, inside = true; for (let i = 0; i < 5; i++) { const [ax, ay] = P[i], [bx, by] = P[(i + 1) % 5]; const ex2 = bx - ax, ey2 = by - ay, L = Math.hypot(ex2, ey2); const cr = (ex2 * (y - ay) - ey2 * (x - ax)) / L; if (cr < 0) inside = false; m = Math.min(m, Math.abs(cr)); } return [inside, m]; };
+  for (let j = 0; j < TH; j++) {
+    const lat = Math.PI / 2 - (j + .5) / TH * Math.PI;
+    for (let i = 0; i < TW; i++) {
+      const lon = (i + .5) / TW * Math.PI * 2 - Math.PI;
+      // misma convención que SphereGeometry de three.js (u → ángulo phi alrededor de y)
+      const P = [-Math.cos(lat) * Math.cos(lon + Math.PI), Math.sin(lat), Math.cos(lat) * Math.sin(lon + Math.PI)];
+      let best = 0, bd = -2; for (let q = 0; q < 12; q++) { const dd = dot(P, V[q]); if (dd > bd) { bd = dd; best = q; } }
+      const pe = pent[best], k = 1 / bd, x = dot(P, pe.e1) * k, y = dot(P, pe.e2) * k;
+      const [inside, m] = edgeDist(pe.pts, x, y);
+      // costuras de los hexágonos: líneas en los bordes de cada cara (aprox. por cercanía al punto medio entre vértices)
+      let col = inside ? 28 : 244;
+      if (m < .009) col = inside ? 28 : 150;
+      if (!inside) {   // costura hexágono-hexágono = tercio central de cada arista del icosaedro
+        for (const nb of NB[best]) { const n = CR[best][nb]; if (Math.abs(dot(P, n)) < .008 && dot(P, V[nb]) > .45) { col = 165; break; } }
+      }
+      const o = (j * TW + i) * 4; d[o] = d[o + 1] = d[o + 2] = col; d[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 // Valla LED: dos paneles (lima/negro y negro/blanco) que se repiten a lo largo del muro.
 // En cada fotograma se desliza un panel hacia la izquierda cada BOARD_STEP s, como la publicidad real de los estadios.
@@ -162,12 +197,12 @@ function buildStadium() {
       if (r() < .12) continue;
       m4.makeTranslation(x + r() * .1, y + .32, z + (r() - .5) * .2); bodies.setMatrixAt(k, m4);
       bodies.setColorAt(k, new THREE.Color(pal[Math.floor(r() * pal.length)]));
-      m4.makeTranslation(x, y + .78, z); heads.setMatrixAt(k, m4);
+      m4.makeTranslation(x, y + .78, z); heads.setMatrixAt(k, m4); farHeads.push([x, y + .78, z]);
       heads.setColorAt(k, new THREE.Color(skins[Math.floor(r() * skins.length)]));
       k++;
     }
   }
-  bodies.count = heads.count = k; scene.add(bodies, heads);
+  bodies.count = heads.count = k; scene.add(bodies, heads); addSigns(scene, farHeads, 5);
   // árboles
   const nt = 70, trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.18, .25, 3, 5), lam(0x5a4a3a), nt);
   const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.4, 0), lam(0xffffff), nt);
@@ -197,6 +232,40 @@ function buildStadium() {
 }
 
 
+
+// ---------- público que vota (A/B) o celebra el gol con carteles ----------
+const crowdSigns = []; let signTex = null; const farHeads = [];
+function signTexture(txt, bg, fg) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 180; const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 256, 180); g.lineWidth = 12; g.strokeStyle = '#0b0b0b'; g.strokeRect(6, 6, 244, 168);
+  g.fillStyle = fg; g.font = `italic ${txt.length > 2 ? 92 : 140}px Anton`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 98);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function addSigns(parent, heads, seed) {
+  if (!signTex) signTex = { A: signTexture('A', '#ffffff', '#0b0b0b'), B: signTexture('B', '#C6FB02', '#0b0b0b'), G: signTexture('¡GOL!', '#C6FB02', '#0b0b0b') };
+  const r = rng(seed * 13 + 1), geo = new THREE.PlaneGeometry(.62, .44);
+  const selA = [], selB = [];
+  for (const h of heads) { const q = r(); if (q < .13) selA.push([...h, r() * 6.28]); else if (q < .3) selB.push([...h, r() * 6.28]); }
+  const mk = (sel, tex) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }), Math.max(1, sel.length)); m.count = sel.length; m.visible = false; m.frustumCulled = false; parent.add(m); return m; };
+  crowdSigns.push({ A: mk(selA, signTex.A), B: mk(selB, signTex.B), selA, selB });
+}
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _sc = new THREE.Vector3(1, 1, 1);
+function updateSigns(mode, t, k) {
+  for (const cs of crowdSigns) {
+    for (const [mesh, sel, key] of [[cs.A, cs.selA, 'A'], [cs.B, cs.selB, 'B']]) {
+      mesh.visible = mode !== 'none' && sel.length > 0; if (!mesh.visible) continue;
+      mesh.material.map = mode === 'gol' ? signTex.G : signTex[key];
+      for (let i = 0; i < sel.length; i++) {
+        const [x, y, z, ph] = sel[i], up = clamp(k * 1.4 - (ph / 6.28) * .4, 0, 1);
+        const bob = (mode === 'gol' ? .16 : .07) * Math.abs(Math.sin(t * (mode === 'gol' ? 9 : 5) + ph));
+        _v.set(x, y + .2 + .55 * easeOutBack(up) + bob * up, z + .05); _q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), .12 * Math.sin(t * 3 + ph) * up);
+        _sc.setScalar(Math.max(.001, up)); _m4.compose(_v, _q, _sc); mesh.setMatrixAt(i, _m4);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
+
 // ---------- estadio completo (POV): gradas con público en los 4 lados, vallas, torres, cielo y paisaje ----------
 function makeStand(len, steps, seed, lam) {
   const grp = new THREE.Group(); const r = rng(seed);
@@ -210,16 +279,16 @@ function makeStand(len, steps, seed, lam) {
   const n = Math.floor(len * steps * 1.8);
   const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(.42, .62, .3), lam(0xffffff), n), heads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.14, 0), lam(0xffffff), n);
   const pal = [0x3c4a5c, 0x5b4a3e, 0x6e7781, 0x2f3d33, 0x8a7d6b, 0x47505e, 0x9a9e9a, 0x5c3f3f, 0x394a6b, 0xb7b0a2, 0xC6FB02, 0xd0d0d0];
-  const skins = [0xe0b48f, 0xc99470, 0x8d5a3b, 0xf0c8a4]; const m4 = new THREE.Matrix4(); let k = 0;
+  const skins = [0xe0b48f, 0xc99470, 0x8d5a3b, 0xf0c8a4]; const m4 = new THREE.Matrix4(); let k = 0; const hs = [];
   for (let i = 0; i < steps; i++) {
     const y = .55 * (i + 1) + .5, z = -1.2 - i * 1.1;
     for (let x = -len / 2 + .6; x < len / 2 - .6 && k < n; x += .55 + r() * .45) {
       if (r() < .1) continue;
       m4.makeTranslation(x + r() * .1, y + .32, z + (r() - .5) * .2); bodies.setMatrixAt(k, m4); bodies.setColorAt(k, new THREE.Color(pal[Math.floor(r() * pal.length)]));
-      m4.makeTranslation(x, y + .78, z); heads.setMatrixAt(k, m4); heads.setColorAt(k, new THREE.Color(skins[Math.floor(r() * skins.length)])); k++;
+      m4.makeTranslation(x, y + .78, z); heads.setMatrixAt(k, m4); heads.setColorAt(k, new THREE.Color(skins[Math.floor(r() * skins.length)])); hs.push([x, y + .78, z]); k++;
     }
   }
-  bodies.count = heads.count = k; grp.add(bodies, heads);
+  bodies.count = heads.count = k; grp.add(bodies, heads); addSigns(grp, hs, seed);
   return grp;
 }
 function buildFullStadium(lam) {
@@ -306,14 +375,14 @@ function makePlayer(team, idx) {
   const sph = r0 => new THREE.SphereGeometry(r0, 20, 14);
   // piernas: segmentos troncocónicos que se estrechan hacia la articulación; la rótula tiene el mismo radio
   // que los dos segmentos que une, así la rodilla se dobla sin bulto ni hueco.
-  const legs = [], knees = [];
+  const legs = [], knees = [], thighs = [];
   for (const s of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(s * .1, .9, 0); root.add(hip);
-    add(hip, sph(.094), skinM, 0, -.02, 0);
-    add(hip, cyl(.094, .077, .42), skinM, 0, -.21, 0);              // muslo
+    thighs.push(add(hip, sph(.094), skinM, 0, -.02, 0));
+    thighs.push(add(hip, cyl(.094, .077, .42), skinM, 0, -.21, 0));              // muslo
     const knee = new THREE.Group(); knee.position.set(0, -.42, 0); hip.add(knee);
-    add(knee, sph(.077), skinM, 0, 0, 0);                             // rodilla (mismo radio: unión lisa)
-    add(knee, cyl(.077, .068, .16), skinM, 0, -.08, 0);              // espinilla
+    thighs.push(add(knee, sph(.077), skinM, 0, 0, 0));               // rodilla (mismo radio: unión lisa)
+    thighs.push(add(knee, cyl(.077, .068, .16), skinM, 0, -.08, 0));  // espinilla
     add(knee, cyl(.071, .055, .26), sockM, 0, -.27, 0);              // media
     add(knee, sph(.055), sockM, 0, -.4, 0);
     const shoe = add(knee, new THREE.CapsuleGeometry(.062, .14, 6, 14), M(0x151515), 0, -.44, .055); shoe.rotation.x = Math.PI / 2; shoe.scale.set(1.05, 1, .8);
@@ -336,13 +405,16 @@ function makePlayer(team, idx) {
     const shd = new THREE.Group(); shd.position.set(s * .228, .6, 0); upper.add(shd);
     add(shd, sph(.074), shirtM, 0, 0, 0);
     add(shd, cyl(.074, .062, .13), shirtM, 0, -.065, 0);            // manga
-    add(shd, cyl(.056, .05, .14), skinM, 0, -.18, 0);               // brazo
+    add(shd, gk ? cyl(.062, .054, .14) : cyl(.056, .05, .14), gk ? shirtM : skinM, 0, -.18, 0);   // brazo (portero: manga larga entera, sin cortes de piel)
     const elb = new THREE.Group(); elb.position.set(0, -.25, 0); shd.add(elb);
-    add(elb, sph(.05), gk ? shirtM : skinM, 0, 0, 0);
-    add(elb, cyl(.05, .042, .2), gk ? shirtM : skinM, 0, -.1, 0);  // antebrazo (el portero lleva manga larga)
-    if (gk) {                                                          // guantes de portero: más grandes y de color propio
-      const gl = add(elb, sph(.078), M(glove), 0, -.25, .005); gl.scale.set(1.05, 1.2, .72);
-      add(elb, cyl(.05, .056, .05), M(glove), 0, -.19, 0);
+    add(elb, sph(gk ? .054 : .05), gk ? shirtM : skinM, 0, 0, 0);
+    add(elb, gk ? cyl(.054, .046, .2) : cyl(.05, .042, .2), gk ? shirtM : skinM, 0, -.1, 0);  // antebrazo
+    if (gk) {                                                          // guantes de portero: palma plana con dedos y pulgar
+      const gM = M(glove), hand = new THREE.Group(); hand.position.set(0, -.2, 0); elb.add(hand);
+      add(hand, cyl(.05, .058, .06), gM, 0, 0, 0);                                         // puño del guante
+      const palm = add(hand, new THREE.CapsuleGeometry(.048, .05, 6, 14), gM, 0, -.075, 0); palm.scale.set(1.35, 1, .42);
+      for (let f = 0; f < 4; f++) { const fg2 = add(hand, new THREE.CapsuleGeometry(.0135, .055, 4, 8), gM, -.039 + f * .026, -.15 - (f === 0 || f === 3 ? -.006 : .004), 0); fg2.scale.set(1, 1, .8); }
+      const th = add(hand, new THREE.CapsuleGeometry(.015, .045, 4, 8), gM, -s * .06, -.07, .012); th.rotation.z = -s * .7;
     } else add(elb, sph(.052), skinM, 0, -.24, 0);
     arms.push(shd); elbows.push(elb);
   }
@@ -363,7 +435,7 @@ function makePlayer(team, idx) {
   g.scale.setScalar(PSCALE);
   scene.add(g);
   const pr = rng(idx * 31 + (team === 'a' ? 7 : 19));
-  return { g, tilt, upper, legs, knees, arms, elbows, head, team, gk, stride: .9 + pr() * .22, ph0: pr() * 6.28, sp: 0, pose: null };
+  return { g, tilt, upper, shorts: sh, thighs, legs, knees, arms, elbows, head, team, gk, stride: .9 + pr() * .22, ph0: pr() * 6.28, sp: 0, pose: null };
 }
 
 // ---------- gestos ----------
@@ -380,6 +452,34 @@ function basePose(amp, ph) {
 const bell = k => Math.sin(Math.PI * clamp(k, 0, 1));
 const seg = (k, a, b) => clamp((k - a) / (b - a), 0, 1);
 // cada gesto modifica la pose según k∈[0,1] (y dir = ±1 cuando tiene lado)
+
+const G = 9.8;
+function diveFisica(p, t, dir, vy, vx) {
+  const T0 = .3, h0 = .74, hLand = .2;                     // fin de la carga; altura de cadera al despegar y tumbado
+  const tf = (vy + Math.sqrt(vy * vy + 2 * G * (h0 - hLand))) / G;   // tiempo de vuelo hasta tocar el suelo
+  const ld = ease(clamp(t / T0, 0, 1));
+  let h, x;
+  if (t < T0) { h = lerp(.95, h0, ld); x = .25 * ld; }
+  else if (t < T0 + tf) { const u = t - T0; h = h0 + vy * u - G * u * u / 2; x = .25 + vx * u; }
+  else { const u = t - T0 - tf; h = hLand + .045 * Math.max(0, Math.sin(Math.min(u, .25) / .25 * Math.PI)) * Math.exp(-u * 3); x = .25 + vx * tf + vx * .15 * (1 - Math.exp(-u * 5)); }
+  p.lift = h - .95; p.sx = dir * x;
+  // rotación del cuerpo: continua desde el impulso hasta justo antes de tocar el suelo
+  const rot = ease(clamp((t - T0 * .45) / (tf * .75 + T0 * .55), 0, 1));   // gira de lado ya en el impulso, no salta en vertical
+  p.tZ = -dir * (.1 * ld * (1 - rot) + 1.5 * rot);
+  const air = clamp((t - T0) / tf, 0, 1), land = clamp((t - T0 - tf) / .35, 0, 1);
+  // piernas: la de impulso (contraria) se estira y queda atrás; la cercana se recoge en el vuelo
+  const pushL = dir > 0 ? 'L' : 'R', nearL = dir > 0 ? 'R' : 'L';
+  const tuck = Math.sin(Math.PI * air) * (1 - land);
+  p['k' + pushL] = .75 * ld * (1 - air) + .1 + .25 * land; p['l' + pushL] = -.35 * ld * (1 - air) + .15 * air;
+  p['k' + nearL] = .7 * ld * (1 - air) + .8 * tuck + .45 * land; p['l' + nearL] = -.3 * ld - .5 * tuck - .25 * land;
+  p.lRz = .12 * air * (dir > 0 ? -1 : 1); p.lLz = .12 * air * (dir > 0 ? -1 : 1);
+  // brazos: de la guardia (manos delante) a estirados hacia el balón durante el vuelo; tras caer, balón al pecho
+  const reach = ease(clamp((t - T0 * .8) / (tf * .6), 0, 1));
+  const armA = lerp(-.55, -2.9, reach) + 1.4 * ease(land);
+  p.aR = armA; p.aL = armA + .06 * dir; p.aRz = .12 + .1 * reach; p.aLz = -.12 - .1 * reach;
+  p.eR = lerp(-.9, -.1, reach) - 1.1 * ease(land); p.eL = p.eR;
+  p.upX = .22 * ld * (1 - reach) + .08 * reach + .25 * land; p.hX = -.1 * reach + .2 * land;
+}
 export const GESTOS = {
   // ---- golpeos ----
   pase(p, k) { const w = seg(k, 0, .45), f = seg(k, .45, .7), r = seg(k, .7, 1);
@@ -408,33 +508,14 @@ export const GESTOS = {
     p.lift = -.17 * e; p.lR = -.45 * e; p.kR = .75 * e; p.lL = .05 * e; p.kL = .6 * e; p.lRz = -.15 * e; p.lLz = .15 * e; p.upX = .35 * e; p.upZ = sw * e;
     p.aR = .4 * e; p.aL = .4 * e; p.aRz = 1.15 * e; p.aLz = -1.15 * e; p.eR = -.5 * e; p.eL = -.5 * e; p.hY = 1.0 * e; },
   // ---- portero ----
-  // Estirada: 1) guardia y paso corto hacia el balón, 2) impulso con la pierna CONTRARIA al lado de la estirada
-  // (la que más empuja) y después la cercana, 3) vuelo con el cuerpo de lado y los dos brazos por delante,
-  // 4) caída de LADO (cadera y antebrazo), nunca de barriga, con un pequeño rebote.
-  parada(p, k, dir = 1) {
-    const ld = easeOut(seg(k, 0, .2)), push = ease(seg(k, .18, .46)), fl = seg(k, .46, .7), land = seg(k, .68, .82);
-    const roll = clamp(push * 1.08, 0, 1);
-    p.tZ = -dir * (.12 * ld * (1 - push) + 1.48 * roll);
-    p.sx = dir * (.22 * ld + 1.25 * ease(seg(k, .2, .72)));
-    p.lift = k < .2 ? -.2 * ld : k < .46 ? lerp(-.2, .02, easeOut(seg(k, .2, .46))) : k < .7 ? lerp(.02, -.48, fl * fl) : lerp(-.48, -.75, easeOut(land)) + .035 * bell(seg(k, .8, .92));
-    const far = 1 - seg(k, .3, .5), reach = ease(seg(k, .22, .5)), tuck = bell(seg(k, .3, .85));
-    // pierna de impulso (contraria) se estira; la cercana se recoge
-    const pushL = dir > 0 ? 'L' : 'R', nearL = dir > 0 ? 'R' : 'L';
-    p['k' + pushL] = .75 * ld * far + .08; p['l' + pushL] = -.3 * ld * far + .25 * reach;
-    p['k' + nearL] = .7 * ld + .75 * tuck; p['l' + nearL] = -.35 * ld - .55 * tuck;
-    p.lRz = dir > 0 ? -.15 * reach : .25 * reach; p.lLz = dir > 0 ? -.25 * reach : .15 * reach;
-    // brazos: de la cintura a estirados por encima de la cabeza (en vuelo apuntan al balón); al caer se recogen un poco
-    const armA = lerp(-.55, -2.95, reach) + .45 * easeOut(land);
-    p.aR = armA; p.aL = armA + .08 * dir; p.aRz = .1 + .15 * reach; p.aLz = -.1 - .15 * reach;
-    p.eR = lerp(-.9, -.08, reach) - .35 * land; p.eL = p.eR;
-    p.upX = .2 * ld * (1 - reach) + .1 * reach; p.hX = -.1 * reach; },
-  // estirada baja (balón raso): menos vuelo, el cuerpo va directo al suelo
-  parada_baja(p, k, dir = 1) {
-    const ld = easeOut(seg(k, 0, .2)), go = ease(seg(k, .15, .5)), land = seg(k, .45, .7);
-    p.tZ = -dir * (.1 * ld * (1 - go) + 1.5 * go); p.sx = dir * (.15 * ld + 1.0 * go);
-    p.lift = -.25 * ld - .5 * go * (1 - land) - .76 * land + .2 * go * (1 - go) + .03 * bell(seg(k, .7, .82));
-    p.kR = .6 * ld + .4 * go; p.kL = .6 * ld + .4 * go; p.lR = -.3 * ld - .2 * go; p.lL = -.3 * ld - .2 * go;
-    const armA = lerp(-.6, -2.7, go); p.aR = armA; p.aL = armA; p.eR = lerp(-.9, -.15, go); p.eL = p.eR; p.aRz = .15; p.aLz = -.15; p.upX = .15 * ld; },
+  // Estirada con física (tiempos reales, en segundos):
+  //  · 0–0,3 s: se agacha y da un paso corto hacia el lado (carga);
+  //  · impulso con la pierna CONTRARIA al lado de la estirada → vuelo balístico del centro de la cadera:
+  //    h(t) = h0 + vy·t − ½·g·t² y desplazamiento lateral a vx constante (≈2,7 m/s, dato de estudios de porteros);
+  //  · el cuerpo rota de pie a tumbado de lado de forma continua durante el vuelo (sin giros bruscos);
+  //  · cae de LADO: cadera y antebrazo, pequeño rebote y se desliza frenando por el rozamiento.
+  parada(p, k, dir = 1) { diveFisica(p, k * GESTO_INFO.parada[0], dir, 2.2, 1.9); },
+  parada_baja(p, k, dir = 1) { diveFisica(p, k * GESTO_INFO.parada_baja[0], dir, .55, 2.3); },
   blocaje(p, k) { const e = easeOut(seg(k, 0, .35));
     p.aR = -1.15 * e; p.aL = -1.15 * e; p.aRz = -.15 * e; p.aLz = .15 * e; p.eR = -1.5 * e; p.eL = -1.5 * e;   // brazos recogidos contra el pecho
     p.upX = .4 * e; p.lift = -.14 * e; p.lR = -.3 * e; p.kR = .6 * e; p.lL = .1 * e; p.kL = .5 * e; p.hX = .25 * e; },
@@ -472,7 +553,7 @@ export const GESTOS = {
     p.aRz = .8 * e; p.aLz = -.8 * e; p.eR = -.6; p.eL = -.6; p.lift = -.12 * e; },
   amago(p, k) { const s = Math.sin(Math.PI * 2 * k); p.tZ = .35 * s; p.upZ = .2 * s; p.lR = -.3 * Math.max(0, s); p.lL = -.3 * Math.max(0, -s);
     p.kR = .4 + .3 * Math.max(0, s); p.kL = .4 + .3 * Math.max(0, -s); p.aRz = .5 + .4 * s; p.aLz = -.5 + .4 * s; p.eR = -.7; p.eL = -.7; p.lift = -.1 * Math.abs(s) - .05; },
-  control(p, k) { const e = bell(k); p.lR = -.45 * e; p.kR = .7 * e; p.kL = .35 * e; p.lRz = -.3 * e; p.upX = .15 * e; p.aRz = .4 * e; p.aLz = -.4 * e; p.eR = -.7; p.eL = -.7; p.hX = .3 * e; p.lift = -.06 * e; },
+  control(p, k) { const e = bell(k), a = easeOut(seg(k, 0, .45)) * (1 - seg(k, .7, 1)); p.lR = -.78 * a; p.kR = .62 * a + .1; p.kL = .35 * e; p.lRz = -.18 * a; p.upX = .12 * e; p.aRz = .4 * e; p.aLz = -.4 * e; p.eR = -.7; p.eL = -.7; p.hX = .3 * e; p.lift = -.06 * e; },
   // ---- comunicación ----
   pedir(p, k, dir, t = 0) { const e = easeOut(seg(k, 0, .2)) * (1 - seg(k, .85, 1)); p.aR = -2.7 * e + Math.sin(t * 9) * .15 * e; p.aRz = .2 * e; p.eR = -.15 * e + p.eR * (1 - e); p.hX = -.15 * e; },
   senalar(p, k) { const e = easeOut(seg(k, 0, .2)) * (1 - seg(k, .85, 1)); p.aR = -1.5 * e; p.aRz = .1 * e; p.eR = -.05 * e + p.eR * (1 - e); },
@@ -495,9 +576,10 @@ export const GESTOS = {
     p.tX = -.2 * e; p.aR = -2.8 * e; p.aL = -2.8 * e; p.aRz = .5 * e; p.aLz = -.5 * e; p.eR = -.3; p.eL = -.3; p.hX = -.4 * e; },
 };
 // duración por defecto (s) e instante de contacto con el balón (fracción) de cada gesto
+const LOCK = new Set(['parada', 'parada_baja', 'blocaje', 'cruz', 'barrida', 'caida', 'palomita', 'chilena', 'rodillas', 'entrada', 'punos']);
 export const GESTO_INFO = {
   pase: [.55, .55], chut: [.75, .5], taconazo: [.55, .5], despeje: [.7, .45], cruz: [1.2, 0], punos: [.8, .45], palomita: [.9, .4],
-  conduccion: [1.0, 0], lamentarse: [1.6, 0], avion: [2.0, 0], barrida: [.8, .35], entrada: [.6, .5], parada: [1.0, .42], parada_baja: [.85, .4], blocaje: [.7, .35],
+  conduccion: [1.0, 0], lamentarse: [1.6, 0], avion: [2.0, 0], barrida: [.8, .35], entrada: [.6, .5], parada: [1.55, .42], parada_baja: [1.25, .42], blocaje: [.7, .35],
   cabezazo: [.8, .5], volea: [.7, .45], chilena: [1.0, .5], proteger: [2.0, 0], bicicleta: [1.0, 0], ruleta: [.8, 0],
   recorte: [.5, .45], amago: [.7, 0], pedir: [1.5, 0], senalar: [1.2, 0], saque_banda: [.9, .6], saque_portero: [.9, .6],
   control: [.5, .45], caida: [.8, 0], celebrar: [2.0, 0], salto: [.6, 0], rodillas: [1.5, 0],
@@ -580,7 +662,8 @@ function ballAtOwner(sc, id, u) {
   const f = sc.facing && sc.facing[id] ? sc.facing[id] : null;
   if (d < 1e-3) { if (f) { dx = f[0]; dz = f[1]; } else { dx = sc.attackDir || 1; dz = 0; } }
   const n = Math.hypot(dx, dz) || 1;
-  const off = (sc.pov && id === sc.pov.id) ? (sc.pov.ballLead ?? 1.7) : .42;
+  let off = .42;
+  if (sc.pov && id === sc.pov.id) { off = sc.pov.ballLead ?? 1.45; if (sc.pov.lead) { let a = sc.pov.lead[0], b = a; for (const k of sc.pov.lead) { if (k.u <= u) a = k; } b = sc.pov.lead.find(k => k.u > u) || a; off = a === b ? a.v : lerp(a.v, b.v, ease((u - a.u) / (b.u - a.u))); } }
   return [p[0] + dx / n * off, p[1] + dz / n * off];
 }
 
@@ -604,7 +687,7 @@ export async function setup(spec) {
   scene.add(sun, sun.target);
   buildStadium();
   for (const id of spec.ids) players[id] = makePlayer(id[0], parseInt(id.slice(1)));
-  ball = new THREE.Mesh(new THREE.IcosahedronGeometry(.17, 2), new THREE.MeshLambertMaterial({ map: ballTexture() }));
+  ball = new THREE.Mesh(new THREE.SphereGeometry(.15, 48, 32), new THREE.MeshLambertMaterial({ map: ballTexture() }));
   ball.castShadow = true; scene.add(ball);
   ring = new THREE.Mesh(new THREE.RingGeometry(.62, .8, 40), new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: .95, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = .03; scene.add(ring);
@@ -679,7 +762,7 @@ export function frame(i) {
   for (const id of S.ids) {
     const P = players[id]; const p = posAt(sc, id, u);
     if (!p || (sc.show && !sc.show.includes(id))) { P.g.visible = false; continue; }
-    P.g.visible = true; P.upper.visible = !(sc.pov && sc.pov.id === id);
+    P.g.visible = true; P.upper.visible = !(sc.pov && sc.pov.id === id); P.shorts.visible = P.upper.visible; for (const m of P.thighs) m.visible = P.upper.visible;
     const key = id;
     const prev = lastPos[key];
     const cont = prev && (prev.si === si || prev.si === si - 1);
@@ -695,7 +778,8 @@ export function frame(i) {
     else if (bs) face = Math.atan2(bs.x - p[0], bs.z - p[1]);
     else face = id[0] === 'a' ? Math.PI / 2 : -Math.PI / 2;
     const cur = P.g.rotation.y; let d = face - cur; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-    if (!sc.freeze) P.g.rotation.y = cont ? cur + d * .16 : face;
+    const locked = actsFor(sc, id).some(ac => LOCK.has(ac.type) && (u - ac.t0) * sc.dur > -.05 && ((u - ac.t0) * sc.dur < (ac.dur || (GESTO_INFO[ac.type] || [.8])[0]) + (ac.hold || 0)));
+    if (!sc.freeze && !locked) P.g.rotation.y = cont ? cur + d * .16 : face;
     const amp = clamp(speed / 6.5, 0, 1) * .85, ph = runPhase[key];
     const pose = basePose(amp, ph);
     // parado: posición de espera (rodillas flexionadas, peso que va de un pie a otro, respiración)
@@ -739,12 +823,12 @@ export function frame(i) {
   if (bs) {
     ball.visible = true;
     const pb = lastPos.__ball;
-    if (pb && pb.si === si) { const dx = bs.x - pb.x, dz = bs.z - pb.z; ball.rotation.z -= dx / .17; ball.rotation.x += dz / .17; }
-    ball.position.set(bs.x, bs.y, bs.z); lastPos.__ball = { x: bs.x, z: bs.z, si };
+    if (pb && pb.si === si) { const dx = bs.x - pb.x, dz = bs.z - pb.z; ball.rotation.z -= dx / .15; ball.rotation.x += dz / .15; }
+    ball.position.set(bs.x, bs.y - .02, bs.z); lastPos.__ball = { x: bs.x, z: bs.z, si };
   } else ball.visible = false;
   // aro del protagonista
   const me = sc.me && posAt(sc, sc.me, u);
-  if (me) { ring.visible = true; ring.position.x = me[0]; ring.position.z = me[1]; const s = 1 + .08 * Math.sin(t * 6); ring.scale.set(s, s, s); } else ring.visible = false;
+  if (me && !sc.pov) { ring.visible = true; ring.position.x = me[0]; ring.position.z = me[1]; const s = 1 + .08 * Math.sin(t * 6); ring.scale.set(s, s, s); } else ring.visible = false;
   // zonas 3D
   for (const z of zoneMeshes) scene.remove(z); zoneMeshes = [];
   for (const z of (sc.zones || [])) {
@@ -770,6 +854,13 @@ export function frame(i) {
     coneMesh.position.set(p[0], .025, p[1]); coneMesh.rotation.z = Math.atan2(cn.dir[1], cn.dir[0]) * -1; coneMesh.material.opacity = .35 * Math.min(1, k * 2);
   }
 
+  {
+    let mode = 'none', k = 0;
+    for (const dc of (sc.decisions || [])) if (u >= dc.t0 && u <= (dc.t1 ?? 1) + .5) { mode = 'vote'; k = Math.max(k, dc.t0 < 0 ? 1 : (u - dc.t0) * sc.dur / .8); }
+    for (const g of (sc.goal || [])) if (u > g.t) { mode = 'gol'; k = (u - g.t) * sc.dur / .7; }
+    if (sc.type === 'close' && si > 0 && (S.scenes[si - 1].goal || []).length) { mode = 'gol'; k = 1; }
+    updateSigns(mode, sc.freeze ? sc.start : t, clamp(k, 0, 1));
+  }
   if (boardTex) { const o = boardOffset(t); boardTex.offset.x = o; for (const bt of boardTexs) bt.offset.x = o; }
   renderer.render(scene, camera);
   ctx.clearRect(0, 0, W, H);
@@ -816,8 +907,11 @@ function povCamera(sc, u, t, si, bs) {
   // golpeo del protagonista: pequeño cabeceo de cámara
   let dip = 0; for (const e of (sc.ball || [])) if ((e.type === 'pass' || e.type === 'shot') && (e.kicker || e.from) === P.id) dip += .35 * Math.exp(-Math.pow((u - e.t0) * sc.dur / .12, 2));
   const fx = Math.cos(povState.yaw), fz = Math.sin(povState.yaw);
-  const fov = P.fov ?? 74; if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
-  camera.position.set(me[0] + fx * .12 - fz * side, eye, me[1] + fz * .12 + fx * side);
+  const fov = (P.fov ?? 74) - (sc.freeze ? 9 * ease(u) : 0); if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  // al mirar abajo la cabeza se adelanta y baja un poco (como al buscar el balón con la vista)
+  const pdNow = povState.pd ?? (P.pitchDist ?? 5.2), down = clamp((3.6 - pdNow) / 2.6, 0, 1);
+  const fwd = .12 - .1 * down;
+  camera.position.set(me[0] + fx * fwd - fz * side, eye - .1 * down, me[1] + fz * fwd + fx * side);
   let pd = P.pitchDist ?? 5.2;
   if (P.pitch) { let tgt = pd; for (const k of P.pitch) if (u >= k.u) tgt = k.d; povState.pd = (povState.pd ?? tgt) + (tgt - (povState.pd ?? tgt)) * .12; pd = povState.pd; }
   camera.lookAt(me[0] + fx * pd, -dip, me[1] + fz * pd);
@@ -865,6 +959,17 @@ function updateFpArms(sc, u, t, amp) {
 }
 
 function drawPovFx(sc, u, t) {
+  if (sc.freeze) {   // pausa: bordes lima que laten, barras de cine y distintivo de PAUSA
+    const pl = .5 + .5 * Math.sin(u * sc.dur * Math.PI * 2);
+    const vg = ctx.createRadialGradient(W / 2, H / 2, H * .3, W / 2, H / 2, H * .72);
+    vg.addColorStop(0, 'rgba(198,251,2,0)'); vg.addColorStop(1, `rgba(198,251,2,${.1 + .12 * pl})`); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    const bar = 70 * easeOut(clamp(u * sc.dur / .3, 0, 1)); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, bar * .0); 
+    ctx.save(); ctx.translate(W - 60, 290); ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.font = 'italic 800 44px "Barlow Condensed"'; const tw = ctx.measureText('PAUSA').width;
+    ctx.fillStyle = 'rgba(8,10,9,0.9)'; rrect(-tw - 96, -34, tw + 120, 68, 12); ctx.fill(); ctx.strokeStyle = LIME; ctx.lineWidth = 4; ctx.stroke();
+    ctx.fillStyle = LIME; ctx.fillRect(-tw - 76, -17, 10, 34); ctx.fillRect(-tw - 60, -17, 10, 34);
+    ctx.fillStyle = '#fff'; ctx.fillText('PAUSA', 2, 3); ctx.restore(); ctx.textAlign = 'left';
+  }
   // marco de "cámara en mano": esquinas y punto REC
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 6; const m = 34, l = 70;
   for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) { ctx.beginPath(); ctx.moveTo(x, y + sy * l); ctx.lineTo(x, y); ctx.lineTo(x + sx * l, y); ctx.stroke(); }

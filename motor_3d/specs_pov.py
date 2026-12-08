@@ -2,7 +2,7 @@
 # Escenas "freeze": pausa de 3 s con cuenta atrás (la voz lleva 3 s de silencio insertados en ese punto).
 from specs3d import F5
 
-def _POV(**kw): return {"id": "a4", "ballLead": 1.45, **kw}
+def _POV(**kw): return {"id": "a4", "ballLead": 1.0, **kw}
 
 POV01 = {
   "id": "pov01_ala_f5",
@@ -19,25 +19,27 @@ POV01 = {
   "scenes": [
     # 0 · GANCHO: el cierre te la pasa; bajas la mirada al balón que llega
     {"type":"povhook","l1":"ERES EL ALA: TE LLEGA EL BALÓN","l2":"¿QUÉ HARÍAS TÚ?",
-     "pov": _POV(look=[{"u":0,"at":"ball"}], pitch=[{"u":0,"d":6},{"u":.45,"d":3.2}], hands=[{"u0":0,"u1":.4,"pose":"abrir"}]),
+     "pov": _POV(look=[{"u":0,"at":"ball"}], pitch=[{"u":0,"d":6},{"u":.4,"d":2.4},{"u":.6,"d":1.15}], hands=[{"u0":0,"u1":.4,"pose":"abrir"}],
+                 lead=[{"u":0,"v":.5}]),
      "moves":[{"id":"a4","to":[1.2,6.3],"t0":.3,"t1":1},{"id":"r4","to":[6.5,5.2],"t0":.2,"t1":1},
               {"id":"a5","to":[10.5,0.8],"t0":0,"t1":1},{"id":"a3","to":[4,-6.2],"t0":0,"t1":1},{"id":"a2","to":[-4,1],"t0":0,"t1":1}],
      "ball":[{"type":"hold","id":"a2","t":0},{"type":"pass","from":"a2","to":"a4","t0":.2,"t1":.75}],
+     "acts":[{"id":"a4","type":"control","t0":.66,"dur":.8}],
      "cam":{"keys":[{"u":0,"x":0}]}},
     # 1 · Te encara uno... ¿regate o pase?  (levantas la cabeza)
     {"type":"tip","title":"1 · LEVANTA LA CABEZA","sub":["TE ENCARA UNO...","¿REGATE O PASE?"],"subY":1650,"pos":"prev",
-     "pov": _POV(look=[{"u":0,"at":"r4"},{"u":.62,"at":"a5"}], pitch=[{"u":0,"d":3.6},{"u":.3,"d":6.5}]),
+     "pov": _POV(look=[{"u":0,"at":"r4"},{"u":.62,"at":"a5"}], pitch=[{"u":0,"d":1.15},{"u":.3,"d":6.5}], lead=[{"u":0,"v":.5},{"u":.3,"v":1.0}]),
      "moves":[{"id":"a4","to":[3.4,6.0],"t0":0,"t1":1},{"id":"r4","to":[6.1,5.8],"t0":0,"t1":1},
               {"id":"a5","to":[11,1.4],"t0":.2,"t1":1},{"id":"r2","to":[13,1.7],"t0":.2,"t1":1},
               {"id":"r5","to":[8.7,-.7],"t0":0,"t1":1},{"id":"a3","to":[5,-6],"t0":0,"t1":1},{"id":"r3","to":[6.5,-4.2],"t0":0,"t1":1},{"id":"a2","to":[-3,1.3],"t0":0,"t1":1}],
      "ball":[{"type":"hold","id":"a4","t":0}],
-     "acts":[{"id":"a5","type":"pedir","t0":.55,"dur":3.0}],
+     "acts":[{"id":"a5","type":"pedir","t0":.55,"dur":3.0},{"id":"a4","type":"conduccion","t0":.05,"dur":2.3}],
      "labels":{"r4":"TE ENCARA","a5":"TU PÍVOT"},
      "decisions":[{"t0":.6,"tPick":9,"t1":2,"a":"REGATE","b":"PASE","pick":"B"}],
      "cam":{"keys":[{"u":0,"x":0}]}},
     # 2 · PAUSA 3 s: ¿qué harías?  líneas de visión: pase libre al pívot / regate tapado
     {"type":"tip","freeze":True,"noWipe":True,"title":"1 · LEVANTA LA CABEZA","sub":["TE ENCARA UNO...","¿REGATE O PASE?"],"subY":1650,"pos":"prev",
-     "pov": _POV(look=[{"u":0,"at":"a5"}], pitch=[{"u":0,"d":6.5}]),
+     "pov": _POV(look=[{"u":0,"at":"a5"}], pitch=[{"u":0,"d":6.5}], lead=[{"u":0,"v":1.0}]),
      "ball":[{"type":"hold","id":"a4","t":0}], "facing":{"a4":[1,-.14]},
      "acts":[{"id":"a5","type":"pedir","t0":-.2,"dur":9}],
      "labels":{"r4":"TE ENCARA"},
@@ -50,8 +52,8 @@ POV01 = {
      "cam":{"keys":[{"u":0,"x":0}]}},
     # 3 · ¡PASE! Tu pívot está solo... y tú, ¡arranca!
     {"type":"tip","noWipe":True,"title":"1 · LEVANTA LA CABEZA","sub":["¡PASE AL PÍVOT,","QUE ESTÁ SOLO... Y ARRANCA!"],"subY":1650,"pos":"prev",
-     "pov": _POV(look=[{"u":0,"at":"a5"},{"u":.32,"at":"ball"},{"u":.5,"at":[16,6.5]}], pitch=[{"u":0,"d":6.5},{"u":.08,"d":4},{"u":.3,"d":6}],
-                 hands=[{"u0":.35,"u1":.55,"pose":"senalar"}]),
+     "pov": _POV(look=[{"u":0,"at":"a5"},{"u":.32,"at":"ball"},{"u":.5,"at":[16,6.5]}], pitch=[{"u":0,"d":6.5},{"u":.02,"d":2.2},{"u":.24,"d":6}],
+                 hands=[{"u0":.35,"u1":.55,"pose":"senalar"}], lead=[{"u":0,"v":1.0},{"u":.08,"v":.75}]),
      "moves":[{"id":"a4","to":[9.6,7.7],"t0":.35,"t1":1},{"id":"r4","to":[5.6,4.4],"t0":.25,"t1":1},
               {"id":"a5","to":[11.2,1.4],"t0":0,"t1":.3},{"id":"r2","to":[13,1.9],"t0":0,"t1":1},{"id":"a3","to":[7,-6],"t0":0,"t1":1},{"id":"r3","to":[8,-4.2],"t0":0,"t1":1}],
      "ball":[{"type":"hold","id":"a4","t":0},{"type":"pass","from":"a4","to":"a5","t0":.1,"t1":.3}],
@@ -63,14 +65,14 @@ POV01 = {
     # 4 · Te la devuelve. Queda el último: amaga a la izquierda... ¡y sal por la derecha!
     {"type":"tip","title":"2 · AMAGA Y SAL","sub":["QUEDA UNO: AMAGA A LA IZQUIERDA...","¡Y SAL POR LA DERECHA!"],"subY":1650,"pos":"prev",
      "pov": _POV(look=[{"u":0,"at":"ball"},{"u":.3,"at":"r2"},{"u":.68,"at":[19,3.5]}], sway=[{"u0":.42,"u1":.6,"amt":-.45}],
-                 pitch=[{"u":0,"d":5},{"u":.12,"d":3.2},{"u":.3,"d":6}]),
+                 pitch=[{"u":0,"d":5},{"u":.1,"d":1.15},{"u":.36,"d":6}], lead=[{"u":0,"v":.5},{"u":.3,"v":.5},{"u":.4,"v":1.0}]),
      "moves":[{"id":"a4","to":[12.0,6.2],"t0":0,"t1":.32},{"id":"r2","to":[14.6,5.0],"t0":.05,"t1":.42},
               {"id":"a4","to":[12.4,5.8],"t0":.36,"t1":.5},{"id":"r2","to":[14.8,3.3],"t0":.46,"t1":.62},
               {"id":"a4","to":[16.0,7.0],"t0":.6,"t1":1},
               {"id":"a5","to":[12.5,0.4],"t0":.2,"t1":1},{"id":"r5","to":[11.5,-.2],"t0":0,"t1":1},
               {"id":"r1","to":[18.4,1],"t0":.3,"t1":1},{"id":"a3","to":[9,-5],"t0":0,"t1":1},{"id":"r3","to":[10,-3.6],"t0":0,"t1":1},{"id":"r4","to":[8,4],"t0":0,"t1":1}],
      "ball":[{"type":"hold","id":"a5","t":0},{"type":"pass","from":"a5","to":"a4","t0":.02,"t1":.24}],
-     "acts":[{"id":"a4","type":"amago","t0":.42,"dur":.7}],
+     "acts":[{"id":"a4","type":"control","t0":.19,"dur":.8},{"id":"a4","type":"amago","t0":.42,"dur":.7}],
      "labels":{"r2":"EL ÚLTIMO"},
      "markers":[{"id":"r2","t0":.25,"t1":.6}],
      "zones":[{"at":[17,7.4],"rect":[4,3.4],"label":"ESPACIO","t0":.45,"t1":.95}],
@@ -99,7 +101,7 @@ POV01 = {
      "cam":{"keys":[{"u":0,"x":0}]}},
     # 7 · ¡CRUZADA y rasa al palo largo... GOL!
     {"type":"tip","noWipe":True,"title":"3 · CRUZADA Y RASA","sub":["¡CRUZADA Y RASA","AL PALO LARGO!"],"subY":1650,"pos":"prev",
-     "pov": _POV(look=[{"u":0,"at":[20,-1.1]},{"u":.72,"at":"a5"}], pitch=[{"u":0,"d":6},{"u":.2,"d":3.6},{"u":.4,"d":6.5}],
+     "pov": _POV(look=[{"u":0,"at":[20,-1.1]},{"u":.72,"at":"a5"}], pitch=[{"u":0,"d":6},{"u":.18,"d":2.0},{"u":.36,"d":6.5}], lead=[{"u":0,"v":1.0},{"u":.2,"v":.8}],
                  hands=[{"u0":.62,"u1":1,"pose":"celebrar"}], smooth=.1),
      "moves":[{"id":"a4","to":[17.1,4.6],"t0":0,"t1":.3},{"id":"a5","to":[16.2,2.6],"t0":.6,"t1":1},{"id":"a3","to":[15,-1],"t0":.5,"t1":1}],
      "ball":[{"type":"hold","id":"a4","t":0},{"type":"shot","kicker":"a4","from":"a4","to":[20.4,-1.25],"t0":.3,"t1":.44}],
