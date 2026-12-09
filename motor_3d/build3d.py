@@ -22,8 +22,17 @@ def resolve_positions(spec):
         if isinstance(sc.get('pos'), dict):
             cur = {k: list(v) for k, v in sc['pos'].items()}
         sc['pos'] = {k: list(v) for k, v in cur.items()}
-        for m in sorted(sc.get('moves', []), key=lambda m: m['t0']):
-            cur[m['id']] = list(m['to'])
+        ms = sorted(sc.get('moves', []), key=lambda m: m['t0'])
+        last = {}
+        for m in ms:
+            if 'to' in m:
+                last[m['id']] = (list(cur.get(m['id'], m['to'])), list(m['to'])); cur[m['id']] = list(m['to'])
+        for m in ms:   # persecuciones: acaban pegadas a su marca, algo por detrás (aprox. de la posición final)
+            if 'chase' in m and m['chase'] in cur:
+                tx, tz = cur[m['chase']]; a, b = last.get(m['chase'], ([tx - 1, tz], [tx, tz]))
+                hx, hz = b[0] - a[0], b[1] - a[1]; hn = (hx * hx + hz * hz) ** .5 or 1
+                back = (m.get('off') or [.9, 0])[0]
+                cur[m['id']] = [tx - hx / hn * back, tz - hz / hn * back]
         sc.setdefault('me', spec.get('me'))
         sc.setdefault('attackDir', 1)
 
