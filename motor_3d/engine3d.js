@@ -669,17 +669,30 @@ function movesOf(sc, id) {
 // pegado y algo por detrás (si la marca le gana la espalda, sigue corriendo detrás de ella, no se queda parado).
 function chasePt(sc, m, uu, start) {
   const U = UD(sc), lagU = (m.lag ?? .35) / U, tu = Math.max(0, uu - lagU);
+  // referencia de partida (cacheada): rumbo inicial de la marca y posición relativa del defensor (delante/detrás, lado)
+  const ck = (RAW ? 'r' : 'n') + U; m._ch = m._ch || {};
+  if (!m._ch[ck]) {
+    const A = posAt(sc, m.chase, m.t0), Bn = posAt(sc, m.chase, Math.min(1, m.t0 + .5 / U));
+    let ax = Bn[0] - A[0], az = Bn[1] - A[1], an = Math.hypot(ax, az);
+    if (an < .1) { ax = A[0] - start[0]; az = A[1] - start[1]; an = Math.hypot(ax, az) || 1; }
+    ax /= an; az /= an; const rx = start[0] - A[0], rz = start[1] - A[1];
+    m._ch[ck] = { ax, az, a0: rx * ax + rz * az, s0: rx * -az + rz * ax };
+  }
+  const { ax, az, a0, s0 } = m._ch[ck];
   const T = posAt(sc, m.chase, tu), T0 = posAt(sc, m.chase, Math.max(0, tu - .25 / U));
-  let hx = T[0] - T0[0], hz = T[1] - T0[1], hn = Math.hypot(hx, hz);
-  if (hn < .05) { hx = T[0] - start[0]; hz = T[1] - start[1]; hn = Math.hypot(hx, hz) || 1; }
-  hx /= hn; hz /= hn;
+  // rumbo actual de la marca, mezclado suavemente con el inicial cuando apenas se mueve (sin giros bruscos)
+  const mx = T[0] - T0[0], mz = T[1] - T0[1], mn = Math.hypot(mx, mz), km = clamp(mn / .35, 0, 1);
+  let hx = (mn > 1e-4 ? mx / mn : 0) * km + ax * (1 - km), hz = (mn > 1e-4 ? mz / mn : 0) * km + az * (1 - km);
+  const hn = Math.hypot(hx, hz) || 1; hx /= hn; hz /= hn;
   const nx = -hz, nz = hx;
-  let side = m.off ? m.off[1] : null;
-  if (side === null) { const T00 = posAt(sc, m.chase, m.t0); side = Math.sign((start[0] - T00[0]) * nx + (start[1] - T00[1]) * nz || 1) * .55; }
-  const back = m.off ? m.off[0] : .9;
-  return [T[0] - hx * back + nx * side, T[1] - hz * back + nz * side];
+  // el defensor empieza donde está (p. ej. entre la marca y su portería) y la marca le va ganando la espalda
+  // en `beat` segundos hasta quedar `off` = [detrás, al lado]
+  const back = m.off ? m.off[0] : .9, side = m.off ? m.off[1] : (Math.sign(s0) || 1) * .55;
+  const beat = Math.max(m.beat ?? 1.2, Math.abs(a0 + back) / 3.5, Math.abs(s0 - side) / 3);   // sin acercarse a más de ~3,5 m/s
+  const k = ease(clamp((uu - m.t0) * U / beat, 0, 1));
+  const al = lerp(a0, -back, k), sd = lerp(s0, side, k);
+  return [T[0] + hx * al + nx * sd, T[1] + hz * al + nz * sd];
 }
-// vaivén natural de los que no tienen movimiento en ese momento (nadie se queda clavado como una estatua)
 // peso «sin movimiento propio»: 0 si el jugador tiene un move activo (o a punto), 1 si lleva >1,35 s sin ninguno
 function idleW(sc, id, u, ms) {
   if ((sc.pov && sc.pov.id === id) || (sc.still && sc.still.includes(id))) return 0;
@@ -711,30 +724,34 @@ function ballTrack(sc) {
   }
   return sc._bt;
 }
-function ballRef(sc, u) {
+function ballRef(sc, u, myTeam) {
   const tr = ballTrack(sc), N = tr.length - 1, U = UD(sc);
+  const at = uu => { uu = clamp(uu, 0, 1); const f = uu * N, i = Math.floor(f), j = Math.min(N, i + 1), k = f - i, A = tr[i], B = tr[j] || A; return A && B ? [A, B, k] : null; };
   let sx = 0, sz = 0, n = 0, team = null;
   for (const du of [-.25, 0, .25]) {           // media en ±0,25 s (sin tirones)
-    const uu = clamp(u - .35 / U + du / U, 0, 1), f = uu * N, i = Math.floor(f), j = Math.min(N, i + 1), k = f - i;
-    const A = tr[i], B = tr[j] || A; if (!A || !B) continue;
+    const r = at(u - .35 / U + du / U); if (!r) continue; const [A, B, k] = r;
     sx += lerp(A[0], B[0], k); sz += lerp(A[1], B[1], k); n++; team = A[2];
   }
-  return n ? { x: sx / n, z: sz / n, team } : null;
+  if (!n) return null;
+  // peso «estoy defendiendo» suavizado en ±0,6 s: el cambio de posesión no hace saltar a nadie
+  let dW = 0, m = 0;
+  if (myTeam) for (let du = -.6; du <= .6001; du += .15) { const r = at(u - .35 / U + du / U); if (!r) continue; const [A, B, k] = r;
+    dW += lerp(A[2] && A[2] !== myTeam ? 1 : 0, B[2] && B[2] !== myTeam ? 1 : 0, k); m++; }
+  return { x: sx / n, z: sz / n, team, dW: m ? dW / m : 0 };
 }
 // BASCULACIÓN: el que defiende cierra hacia el balón (mucho a lo ancho, algo a lo largo); el que ataca acompaña
 // un poco; el portero se coloca en la línea balón–centro de su portería.
 function shiftOf(sc, id, u, p, w) {
   if (RAW || w <= 0 || sc.noShift || sc.type === 'hook') return [0, 0];
-  const b = ballRef(sc, u); if (!b) return [0, 0];
-  const { L, sport } = S.pitch, team = id[0];
+  const team = id[0], b = ballRef(sc, u, team); if (!b) return [0, 0];
+  const { L, sport } = S.pitch;
   if (isGK(id)) {
     const gx = team === 'a' ? -L / 2 : L / 2, half = sport === 'f7' ? 2.3 : 1.3;
-    const dx = b.x - gx, dz = b.z, n = Math.hypot(dx, dz) || 1;
+    const dx = Math.max(Math.abs(b.x - gx), 2.5), dz = b.z, n = Math.hypot(dx, dz) || 1;   // balón dentro de la portería: no salta
     const tx = gx + Math.abs(dx) / n * 1.3 * Math.sign(-gx), tz = clamp(dz / n * 2.2, -half, half);
     return [clamp(tx - p[0], -1, 1) * w, clamp(tz - p[1], -half, half) * w];
   }
-  const own = b.team === team;
-  const kx = own ? .07 : .14, kz = own ? .1 : .28, mx = own ? 1.2 : 2.4, mz = own ? 1.4 : 3;
+  const dw = b.dW, kx = lerp(.07, .14, dw), kz = lerp(.1, .28, dw), mx = lerp(1.2, 2.4, dw), mz = lerp(1.4, 3, dw);
   return [clamp((b.x - p[0]) * kx, -mx, mx) * w, clamp((b.z - p[1]) * kz, -mz, mz) * w];
 }
 function posAt(sc, id, u) {
@@ -985,12 +1002,19 @@ export function frame(i) {
   for (let it = 0; it < 2; it++) {
     const ids = Object.keys(PM);
     for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
-      const A = PM[ids[i]], B = PM[ids[j]], dx = B[0] - A[0], dz = B[1] - A[1], d = Math.hypot(dx, dz), MIN = .62;
-      if (d >= MIN || d < 1e-4) continue;
+      const A = PM[ids[i]], B = PM[ids[j]], MIN = .5; let dx = B[0] - A[0], dz = B[1] - A[1], d = Math.hypot(dx, dz);
+      if (d >= MIN) continue;
+      if (d < .05) { const la = lastPos[ids[i]], lb = lastPos[ids[j]]; dx = lb && la ? lb.x - la.x : 1; dz = lb && la ? lb.z - la.z : 0; d = Math.hypot(dx, dz) || 1; dx = dx / d * .05; dz = dz / d * .05; d = .05; }
       const push = (MIN - d), nx = dx / d, nz = dz / d, fa = fixed(ids[i]), fb = fixed(ids[j]);
       const wa = fa && !fb ? 0 : !fa && fb ? 1 : .5, wb = 1 - wa;
       A[0] -= nx * push * wa; A[1] -= nz * push * wa; B[0] += nx * push * wb; B[1] += nz * push * wb;
     }
+  }
+  for (const id in PM) {   // el empujón se aplica poco a poco (como un contacto), nunca de golpe
+    const P = players[id], pr = lastPos[id], cn = pr && (pr.si === si || pr.si === si - 1) && !sc.freeze;
+    const raw0 = posAt(sc, id, u), tx = PM[id][0] - raw0[0], tz = PM[id][1] - raw0[1];
+    P.sep = cn && P.sep ? [lerp(P.sep[0], tx, .22), lerp(P.sep[1], tz, .22)] : [tx, tz];
+    PM[id] = [raw0[0] + P.sep[0], raw0[1] + P.sep[1]];
   }
   const possTeam = (ballRef(sc, u) || {}).team;
   for (const id of S.ids) {
@@ -1005,7 +1029,8 @@ export function frame(i) {
     if (!sc.freeze) { P.sp = cont ? lerp(P.sp, raw, .35) : raw; P.vx = cont ? lerp(P.vx || 0, vx, .35) : vx; P.vz = cont ? lerp(P.vz || 0, vz, .35) : vz; }
     const speed = P.sp, isOwner = bs && bs.owner === id;
     // frenada: pasos más cortos y rápidos
-    const brake = clamp(-((speed - (P.spPrev ?? speed)) * FPS) / 4, 0, 1);
+    const brakeRaw = clamp(-((speed - (P.spPrev ?? speed)) * FPS) / 4, 0, 1) * clamp((speed - 1) / 2, 0, 1);
+    if (!sc.freeze) P.brk = cont ? lerp(P.brk || 0, brakeRaw, .15) : 0; const brake = P.brk || 0;
     if (!sc.freeze) runPhase[key] = (runPhase[key] ?? P.ph0) + speed / FPS * 2.6 * P.stride * (1 + .35 * brake);
     // pase que va a recibir (para mirar antes y perfilarse)
     let inc = null; for (const e of (sc.ball || [])) if (e.type === 'pass' && e.to === id && e.t1 > u - .02 && (e.t0 - u) * UD(sc) < 1.2) { inc = e; break; }
@@ -1022,8 +1047,12 @@ export function frame(i) {
       face = Math.atan2(P.vx, P.vz);
       if (bs && !isOwner && !P.gk && !(sc.pov && sc.pov.id === id)) {
         const off = Math.abs(angDiff(face, angB)), defending = possTeam && possTeam !== id[0];
-        if (off > Math.PI * .58 && speed < (defending ? 4.8 : 2.6)) { face = angB; guard = true; turnA = .14; }          // retrocede de cara
-        else if (off > Math.PI * .3 && speed < (defending ? 4.2 : 2.2)) { face = angB + angDiff(face, angB) * .25; guard = true; turnA = .14; }  // de lado
+        // histéresis: entra a defender de cara con un ángulo y sale con otro (no alterna fotograma a fotograma)
+        const inG = P.guardM ? off > Math.PI * .22 : off > Math.PI * .3;
+        const back = P.guardM === 2 ? off > Math.PI * .5 : off > Math.PI * .58;
+        if (inG && speed < (defending ? 4.8 : 2.6) * (back ? 1 : .88)) { guard = true; turnA = .14; P.guardM = back ? 2 : 1;
+          face = back ? angB : angB + angDiff(face, angB) * .25; }
+        else P.guardM = 0;
       }
     }
     else if (inc && u >= inc.t0 - .1 / UD(sc) && angB !== null) { face = angB + clamp(angDiff(attackAng, angB), -.6, .6); turnA = .14; }
@@ -1033,7 +1062,7 @@ export function frame(i) {
     const cur = P.g.rotation.y; let d = face - cur; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
     const myActs = actsFor(sc, id), UDs = UD(sc);
     const locked = myActs.some(ac => LOCK.has(ac.type) && (u - ac.t0) * UDs > -.05 && ((u - ac.t0) * UDs < (ac.dur || (GESTO_INFO[ac.type] || [.8])[0]) + (ac.hold || 0)));
-    if (!sc.freeze && !locked && !sc.rewind) P.g.rotation.y = cont ? cur + d * turnA : face;
+    if (!sc.freeze && !locked && !sc.rewind) P.g.rotation.y = cont ? cur + clamp(d * turnA, -.24, .24) : face;   // ≤ 7 rad/s
     // velocidad de giro (inclinarse en las curvas) y aceleración (inclinarse al arrancar / frenar)
     let omega = 0; if (cont && P.rotPrev !== null) { let dd = P.g.rotation.y - P.rotPrev; while (dd > Math.PI) dd -= 2 * Math.PI; while (dd < -Math.PI) dd += 2 * Math.PI; omega = dd * FPS; }
     P.rotPrev = P.g.rotation.y;
@@ -1067,7 +1096,7 @@ export function frame(i) {
     // frenada fuerte: cuerpo bajo, rodillas dobladas (antes de cambiar de dirección)
     pose.kR += .3 * brake; pose.kL += .3 * brake; pose.lift -= .05 * brake;
     // corte brusco a velocidad: la pierna de fuera apoya fuerte, rodillas dobladas
-    const cut = clamp(Math.abs(omega) * speed / 10, 0, 1); pose.kR += .2 * cut; pose.kL += .2 * cut; pose.lift -= .03 * cut;
+    if (!sc.freeze) P.cut = cont ? lerp(P.cut || 0, clamp(Math.abs(omega) * speed / 10, 0, 1), .15) : 0; const cut = P.cut || 0; pose.kR += .2 * cut; pose.kL += .2 * cut; pose.lift -= .03 * cut;
     // parado: posición de espera (rodillas flexionadas, peso de un pie a otro, respiración, pies algo abiertos)
     const idle = 1 - clamp(speed / 1.2, 0, 1), w = P.ph0;
     pose.kR += .2 * idle; pose.kL += .2 * idle; pose.lR -= .08 * idle; pose.lL -= .08 * idle; pose.lift -= .035 * idle;
@@ -1143,6 +1172,7 @@ export function frame(i) {
     }
     P.g.position.set(p[0], Math.abs(Math.sin(ph)) * .05 * Math.max(amp, ampS * .6), p[1]);
     lastPos[key] = { x: p[0], z: p[1], si };
+    if (S.debug) (window.__dbg = window.__dbg || {})[id] = [p[0], P.g.position.y + pose.lift, p[1], P.g.rotation.y, speed, guard ? 1 : 0, vF, ampS, brake, cut, pose.kR];
   }
   if (bs) {
     ball.visible = true;
