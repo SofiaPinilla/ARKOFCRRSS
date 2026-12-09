@@ -226,6 +226,7 @@ function buildStadium() {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(.15, .2, 16, 6), lam(0x8a918c)); p.position.set(x, 8, zWall - 9); scene.add(p);
     const hd = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1, .4), lam(0x5c625e)); hd.position.set(x, 16, zWall - 9); scene.add(hd);
   }
+  buildEndStands(lam);
   if (S.scenes.some(sc => sc.pov)) buildFullStadium(lam);
   // banquillo (lado cercano)
   const bench = new THREE.Mesh(new THREE.BoxGeometry(6, .5, .6), lam(0x8c938e)); bench.position.set(-6, .25, Wd / 2 + 3.2); bench.castShadow = true; scene.add(bench);
@@ -291,13 +292,25 @@ function makeStand(len, steps, seed, lam) {
   bodies.count = heads.count = k; grp.add(bodies, heads); addSigns(grp, hs, seed);
   return grp;
 }
+
+// Gradas detrás de las dos porterías (también en los 3D normales: el estadio tiene 3 lados de grada;
+// el lado cercano queda libre para el banquillo y para no tapar la cámara). Con sus vallas LED animadas.
+function buildEndStands(lam) {
+  const { L, Wd } = S.pitch;
+  for (const [sx, seed] of [[1, 33], [-1, 45]]) {
+    const st = makeStand(Wd + 16, 7, seed, lam); st.position.set(sx * (L / 2 + 4), 0, -2); st.rotation.y = -sx * Math.PI / 2; scene.add(st);
+    const len = Wd + 6, t = boardTex.clone(); t.needsUpdate = true; t.repeat.set(len / (2 * BOARD_PANEL_M), 1); boardTexs.push(t);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(len, .9, .2), [lam(0x111311), lam(0x111311), lam(0x111311), lam(0x111311), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }), lam(0x111311)]);
+    b.position.set(sx * (L / 2 + 3), .45, -1); b.rotation.y = -sx * Math.PI / 2; scene.add(b);
+    // esquina lejana: une la grada de fondo con la lateral
+    const w = new THREE.Mesh(new THREE.BoxGeometry(9, 6, 9), lam(0x5f6864)); w.position.set(sx * (L / 2 + 8), 3, -(Wd / 2 + 7)); scene.add(w);
+  }
+}
 function buildFullStadium(lam) {
   const { L, Wd } = S.pitch;
   const place = (obj, x, z, ry) => { obj.position.x = x; obj.position.z = z; obj.rotation.y = ry; scene.add(obj); };
   // gradas: cercana (frente a la lejana) y las dos de fondo, detrás de las porterías
   place(makeStand(L + 50, 6, 21, lam), 0, Wd / 2 + 3, Math.PI);
-  place(makeStand(Wd + 10, 7, 33, lam), L / 2 + 4, 0, -Math.PI / 2);
-  place(makeStand(Wd + 10, 7, 45, lam), -L / 2 - 4, 0, Math.PI / 2);
   // vallas LED en los otros tres lados (misma animación que la principal)
   const mkBoard = (len, x, z, ry) => {
     const t = boardTex.clone(); t.needsUpdate = true; t.repeat.set(len / (2 * BOARD_PANEL_M), 1); boardTexs.push(t);
@@ -305,8 +318,6 @@ function buildFullStadium(lam) {
     b.position.set(x, .45, z); b.rotation.y = ry; scene.add(b);
   };
   mkBoard(L + 6, 0, Wd / 2 + 2.6, Math.PI);
-  mkBoard(Wd + 4, L / 2 + 3, 0, -Math.PI / 2);
-  mkBoard(Wd + 4, -L / 2 - 3, 0, Math.PI / 2);
   // esquinas: muros y torres de luz
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const w = new THREE.Mesh(new THREE.BoxGeometry(9, 6, 9), lam(0x5f6864)); w.position.set(sx * (L / 2 + 8), 3, sz * (Wd / 2 + 7)); scene.add(w);
