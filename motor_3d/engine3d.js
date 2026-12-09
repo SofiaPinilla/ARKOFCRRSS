@@ -1000,7 +1000,7 @@ function updateFpArms(sc, u, t, amp) {
 
 function drawReplayFx(sc, u, t) {
   const chip = (txt, icon) => {
-    ctx.save(); ctx.translate(W - 60, 290); ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.font = 'italic 800 44px "Barlow Condensed"';
+    ctx.save(); ctx.translate(W - 60, 395); ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.font = 'italic 800 44px "Barlow Condensed"';
     const tw = ctx.measureText(txt).width; ctx.fillStyle = 'rgba(8,10,9,0.9)'; rrect(-tw - 100, -34, tw + 124, 68, 12); ctx.fill(); ctx.strokeStyle = LIME; ctx.lineWidth = 4; ctx.stroke();
     ctx.fillStyle = LIME; ctx.beginPath();
     if (icon === 'rew') { for (const o of [0, 26]) { ctx.moveTo(-tw - 50 - o, -17); ctx.lineTo(-tw - 76 - o, 0); ctx.lineTo(-tw - 50 - o, 17); } }
@@ -1011,8 +1011,8 @@ function drawReplayFx(sc, u, t) {
     ctx.save(); ctx.globalAlpha = .18; ctx.fillStyle = '#9fd8ff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = .22; ctx.fillStyle = '#000';
     for (let y = (t * 900) % 9; y < H; y += 9) ctx.fillRect(0, y, W, 3);
     ctx.globalAlpha = .55; ctx.fillStyle = '#fff'; const by = (t * 1400) % H; ctx.fillRect(0, by, W, 14); ctx.fillRect(0, (by + H * .55) % H, W, 6);
-    ctx.restore(); chip('VOLVAMOS', 'rew');
-  } else chip('VELOCIDAD REAL', 'play');
+    ctx.restore(); chip(sc.chip || 'REBOBINA', 'rew');
+  } else chip(sc.chip || 'A VELOCIDAD DE PARTIDO', 'play');
 }
 function drawPovFx(sc, u, t) {
   if (sc.freeze) {   // pausa: bordes lima que laten, barras de cine y distintivo de PAUSA
