@@ -680,15 +680,62 @@ function chasePt(sc, m, uu, start) {
   return [T[0] - hx * back + nx * side, T[1] - hz * back + nz * side];
 }
 // vaivén natural de los que no tienen movimiento en ese momento (nadie se queda clavado como una estatua)
-function driftOf(sc, id, u, ms) {
-  if (sc.noDrift || (sc.pov && sc.pov.id === id) || (sc.still && sc.still.includes(id))) return [0, 0];
+// peso «sin movimiento propio»: 0 si el jugador tiene un move activo (o a punto), 1 si lleva >1,35 s sin ninguno
+function idleW(sc, id, u, ms) {
+  if ((sc.pov && sc.pov.id === id) || (sc.still && sc.still.includes(id))) return 0;
   const U = UD(sc), ts = u * U; let gap = 99;
-  for (const m of ms) { const a = m.t0 * U, b = (m.chase ? m.t1 : m.t1) * U; gap = Math.min(gap, ts < a ? a - ts : ts > b ? ts - b : 0); }
-  const w = clamp((gap - .15) / 1.2, 0, 1); if (w <= 0) return [0, 0];
+  for (const m of ms) { const a = m.t0 * U, b = m.t1 * U; gap = Math.min(gap, ts < a ? a - ts : ts > b ? ts - b : 0); }
+  return clamp((gap - .15) / 1.2, 0, 1);
+}
+function driftOf(sc, id, u, w) {
+  if (sc.noDrift || w <= 0) return [0, 0];
+  const ts = u * UD(sc);
   let h = 0; for (const c of id) h = h * 31 + c.charCodeAt(0);
-  const p1 = (h % 97) / 15.4, p2 = (h % 61) / 9.7, gk = id.endsWith('1') && id.length === 2;
-  const A = (gk ? .12 : .24) * w;
-  return [gk ? 0 : A * (Math.sin(ts * .9 + p1) * .7 + Math.sin(ts * 1.9 + p2) * .3), A * Math.sin(ts * .75 + p2) * (gk ? 1.4 : .9)];
+  const p1 = (h % 97) / 15.4, p2 = (h % 61) / 9.7, gk = isGK(id);
+  const A = (gk ? .08 : .2) * w;
+  return [gk ? 0 : A * (Math.sin(ts * .9 + p1) * .7 + Math.sin(ts * 1.9 + p2) * .3), A * Math.sin(ts * .75 + p2) * (gk ? 1.2 : .9)];
+}
+const isGK = id => id.length === 2 && id[1] === '1';
+// Trayectoria del balón de la escena (muestreada sin basculación para no entrar en bucle) → los jugadores
+// reaccionan a ella con ~0,35 s de retraso, como en un partido.
+let RAW = false;
+function ballTrack(sc) {
+  if (!sc._bt) {
+    const was = RAW; RAW = true; const N = 90, tr = []; let team = null;
+    for (let i = 0; i <= N; i++) {
+      const b = (sc.pos && typeof sc.pos === 'object') ? ballState(sc, i / N, 0) : null;
+      if (b && b.owner) team = b.owner[0];
+      tr.push(b ? [b.x, b.z, team] : null);
+    }
+    RAW = was; sc._bt = tr;
+  }
+  return sc._bt;
+}
+function ballRef(sc, u) {
+  const tr = ballTrack(sc), N = tr.length - 1, U = UD(sc);
+  let sx = 0, sz = 0, n = 0, team = null;
+  for (const du of [-.25, 0, .25]) {           // media en ±0,25 s (sin tirones)
+    const uu = clamp(u - .35 / U + du / U, 0, 1), f = uu * N, i = Math.floor(f), j = Math.min(N, i + 1), k = f - i;
+    const A = tr[i], B = tr[j] || A; if (!A || !B) continue;
+    sx += lerp(A[0], B[0], k); sz += lerp(A[1], B[1], k); n++; team = A[2];
+  }
+  return n ? { x: sx / n, z: sz / n, team } : null;
+}
+// BASCULACIÓN: el que defiende cierra hacia el balón (mucho a lo ancho, algo a lo largo); el que ataca acompaña
+// un poco; el portero se coloca en la línea balón–centro de su portería.
+function shiftOf(sc, id, u, p, w) {
+  if (RAW || w <= 0 || sc.noShift || sc.type === 'hook') return [0, 0];
+  const b = ballRef(sc, u); if (!b) return [0, 0];
+  const { L, sport } = S.pitch, team = id[0];
+  if (isGK(id)) {
+    const gx = team === 'a' ? -L / 2 : L / 2, half = sport === 'f7' ? 2.3 : 1.3;
+    const dx = b.x - gx, dz = b.z, n = Math.hypot(dx, dz) || 1;
+    const tx = gx + Math.abs(dx) / n * 1.3 * Math.sign(-gx), tz = clamp(dz / n * 2.2, -half, half);
+    return [clamp(tx - p[0], -1, 1) * w, clamp(tz - p[1], -half, half) * w];
+  }
+  const own = b.team === team;
+  const kx = own ? .07 : .14, kz = own ? .1 : .28, mx = own ? 1.2 : 2.4, mz = own ? 1.4 : 3;
+  return [clamp((b.x - p[0]) * kx, -mx, mx) * w, clamp((b.z - p[1]) * kz, -mz, mz) * w];
 }
 function posAt(sc, id, u) {
   let p = sc.pos[id]; if (!p) return null; p = [p[0], p[1]];
@@ -705,8 +752,9 @@ function posAt(sc, id, u) {
     p = [lerp(p[0], m.to[0], f), lerp(p[1], m.to[1], f)];
     if (u < m.t1) break;
   }
-  const d = driftOf(sc, id, u, ms);
-  return [p[0] + d[0], p[1] + d[1]];
+  if (RAW) return p;
+  const w = idleW(sc, id, u, ms), d = driftOf(sc, id, u, w), sh = shiftOf(sc, id, u, p, w);
+  return [p[0] + d[0] + sh[0], p[1] + d[1] + sh[1]];
 }
 // orientación fija o por claves: facing:{id:[dx,dz]} o facing:{id:[{u:0,d:[dx,dz]},{u:.5,d:[...]}]} (con claves manda
 // aunque el jugador se mueva: puede ir de espaldas o de lado, p. ej. el pívot de espaldas a la portería)
@@ -740,23 +788,23 @@ function ballState(sc, u, tAbs) {
   let st = null;
   for (const e of evs) {
     if (e.t > u && (e.type === 'hold' || e.type === 'rest')) continue;
-    if (e.type === 'hold' && u >= e.t) st = { kind: 'hold', id: e.id };
+    if (e.type === 'hold' && u >= e.t) st = { kind: 'hold', id: e.id, since: e.t };
     if (e.type === 'rest' && u >= e.t) st = { kind: 'rest', x: e.at[0], z: e.at[1], y: e.y ?? .17 };
     if ((e.type === 'pass' || e.type === 'shot') && u >= e.t0) {
       if (u < e.t1) {
-        const a = e.fromPt || ballAtOwner(sc, e.from, e.t0);
+        const a = e.fromPt || ballAtOwner(sc, e.from, e.t0, st && st.kind === 'hold' ? st.since : undefined);
         const b = resolvePt(sc, e.to, e.t1);
         const k = e.type === 'shot' ? easeOut((u - e.t0) / (e.t1 - e.t0)) : (u - e.t0) / (e.t1 - e.t0);
         const kk = e.type === 'shot' ? k : 1 - Math.pow(1 - k, 1.6);
         st = { kind: 'fly', x: lerp(a[0], b[0], kk), z: lerp(a[1], b[1], kk), y: lerp(e.y0 ?? .17, e.y1 ?? .17, kk) + (e.h || 0) * Math.sin(Math.PI * k), tx: b[0], tz: b[1] };
       } else {
-        if (typeof e.to === 'string' && e.type !== 'shot') st = { kind: 'hold', id: e.to };
+        if (typeof e.to === 'string' && e.type !== 'shot') st = { kind: 'hold', id: e.to, since: e.t1 };
         else st = { kind: 'rest', x: e.to[0], z: e.to[1], y: e.yRest ?? (e.y1 && e.y1 > .5 ? .17 : e.y1) };
       }
     }
   }
   if (!st) return null;
-  if (st.kind === 'hold') { const p = ballAtOwner(sc, st.id, u); return { x: p[0], z: p[1], y: .17, owner: st.id }; }
+  if (st.kind === 'hold') { const p = ballAtOwner(sc, st.id, u, st.since); return { x: p[0], z: p[1], y: .17, owner: st.id, since: st.since }; }
   return { x: st.x, z: st.z, y: st.y ?? .17, tx: st.tx, tz: st.tz };
 }
 // golpeo que el jugador está preparando en u (para orientar cuerpo y balón hacia el destino ANTES del contacto)
@@ -772,7 +820,18 @@ function kickPrep(sc, id, u) {
   }
   return null;
 }
-function ballAtOwner(sc, id, u) {
+// CONDUCCIÓN CON TOQUES: el balón no va pegado; cada toque lo adelanta y el jugador lo vuelve a alcanzar.
+// f = fase del toque (0 = el pie lo toca), A = cuánto se separa (más cuanto más rápido corre).
+function dribbleOf(sc, id, u, since) {
+  const U = UD(sc), p = posAt(sc, id, u), p2 = posAt(sc, id, Math.min(1, u + .03));
+  const v = Math.hypot(p2[0] - p[0], p2[1] - p[1]) / (.03 * U);
+  if (v < 1.3) return null;
+  let h = 0; for (const c of id) h = h * 17 + c.charCodeAt(0);
+  const T = clamp(.95 - v * .07, .5, .85), tt = u * U + (h % 13) * .07, f = (tt / T) % 1;
+  const wIn = since === undefined ? 1 : clamp(((u - since) * U - .25) / .5, 0, 1);
+  return { f, A: clamp((v - 1.1) * .12, 0, .48) * wIn, v };
+}
+function ballAtOwner(sc, id, u, since) {
   const p = posAt(sc, id, u), p2 = posAt(sc, id, Math.min(1, u + .02));
   let dx = p2[0] - p[0], dz = p2[1] - p[1]; const d = Math.hypot(dx, dz);
   const fd = faceDir(sc, id, u), f = fd ? fd.d : null;
@@ -786,6 +845,8 @@ function ballAtOwner(sc, id, u) {
     dx = lerp(dx, tx, kp.w); dz = lerp(dz, tz, kp.w); n = Math.hypot(dx, dz) || 1; dx /= n; dz /= n;
     side = .1 * kp.w; off = .4;
   }
+  if (!sc.pov || id !== sc.pov.id) { const dr = dribbleOf(sc, id, u, since);
+    if (dr && dr.A > 0) { const kw = kp ? 1 - kp.w : 1; off += dr.A * Math.sin(Math.PI * Math.pow(dr.f, .55)) * kw - .06 * kw; } }
   // pisando el balón: la suela lo arrastra hacia atrás, por debajo del cuerpo
   for (const ac of actsFor(sc, id)) if (ac.type === 'pisar') {
     const k = (u - ac.t0) * UD(sc) / (ac.dur || GESTO_INFO.pisar[0]);
@@ -916,89 +977,150 @@ export function frame(i) {
 
   // jugadores
   const tA = sc.freeze ? sc.start : t;     // en una pausa (cuenta atrás) todo se queda quieto, también la respiración
+  // posiciones del fotograma + SEPARACIÓN: dos jugadores no se atraviesan (se rozan hombro con hombro); el que
+  // lleva el balón, el protagonista del POV y el portero no se desplazan, se aparta el otro
+  const PM = {};
+  for (const id of S.ids) { const q = posAt(sc, id, u); if (q && !(sc.show && !sc.show.includes(id))) PM[id] = [q[0], q[1]]; }
+  const fixed = id => (bs && bs.owner === id) || (sc.pov && sc.pov.id === id) || isGK(id);
+  for (let it = 0; it < 2; it++) {
+    const ids = Object.keys(PM);
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      const A = PM[ids[i]], B = PM[ids[j]], dx = B[0] - A[0], dz = B[1] - A[1], d = Math.hypot(dx, dz), MIN = .62;
+      if (d >= MIN || d < 1e-4) continue;
+      const push = (MIN - d), nx = dx / d, nz = dz / d, fa = fixed(ids[i]), fb = fixed(ids[j]);
+      const wa = fa && !fb ? 0 : !fa && fb ? 1 : .5, wb = 1 - wa;
+      A[0] -= nx * push * wa; A[1] -= nz * push * wa; B[0] += nx * push * wb; B[1] += nz * push * wb;
+    }
+  }
+  const possTeam = (ballRef(sc, u) || {}).team;
   for (const id of S.ids) {
-    const P = players[id]; const p = posAt(sc, id, u);
-    if (!p || (sc.show && !sc.show.includes(id))) { P.g.visible = false; continue; }
+    const P = players[id]; const p = PM[id];
+    if (!p) { P.g.visible = false; continue; }
     P.g.visible = true; P.upper.visible = !(sc.pov && sc.pov.id === id); P.shorts.visible = P.upper.visible; for (const m of P.thighs) m.visible = P.upper.visible;
     const key = id;
     const prev = lastPos[key];
     const cont = prev && (prev.si === si || prev.si === si - 1);
-    let raw = 0;
-    if (cont) raw = Math.hypot(p[0] - prev.x, p[1] - prev.z) * FPS;
-    if (!sc.freeze) P.sp = cont ? lerp(P.sp, raw, .35) : raw;      // velocidad suavizada: arranca y frena sin tirones
-    const speed = P.sp;
-    if (!sc.freeze) runPhase[key] = (runPhase[key] ?? P.ph0) + speed / FPS * 2.6 * P.stride;
-    // orientación: hacia donde corre; si prepara un pase/tiro, hacia el destino; si tiene claves de facing, esas
-    let face, turnA = .16;
-    const fd = faceDir(sc, id, u), kp = (!sc.pov || sc.pov.id !== id) && bs && bs.owner === id ? kickPrep(sc, id, u) : null;
+    let raw = 0, vx = 0, vz = 0;
+    if (cont) { vx = (p[0] - prev.x) * FPS; vz = (p[1] - prev.z) * FPS; raw = Math.hypot(vx, vz); }
+    if (!sc.freeze) { P.sp = cont ? lerp(P.sp, raw, .35) : raw; P.vx = cont ? lerp(P.vx || 0, vx, .35) : vx; P.vz = cont ? lerp(P.vz || 0, vz, .35) : vz; }
+    const speed = P.sp, isOwner = bs && bs.owner === id;
+    // frenada: pasos más cortos y rápidos
+    const brake = clamp(-((speed - (P.spPrev ?? speed)) * FPS) / 4, 0, 1);
+    if (!sc.freeze) runPhase[key] = (runPhase[key] ?? P.ph0) + speed / FPS * 2.6 * P.stride * (1 + .35 * brake);
+    // pase que va a recibir (para mirar antes y perfilarse)
+    let inc = null; for (const e of (sc.ball || [])) if (e.type === 'pass' && e.to === id && e.t1 > u - .02 && (e.t0 - u) * UD(sc) < 1.2) { inc = e; break; }
+    // orientación: golpeo → al destino; facing por claves; corriendo → hacia donde corre, salvo DEFENDIENDO DE CARA
+    // (retrocede o va de lado mirando al balón); recibiendo → perfilado entre el balón y la portería rival
+    let face, turnA = .16, guard = false;
+    const fd = faceDir(sc, id, u), kp = (!sc.pov || sc.pov.id !== id) && isOwner ? kickPrep(sc, id, u) : null;
+    const angB = bs ? Math.atan2(bs.x - p[0], bs.z - p[1]) : null;
+    const attackAng = (id[0] === 'a' ? 1 : -1) * (sc.attackDir || 1) > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const angDiff = (x, y) => { let d = x - y; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
     if (kp) { face = Math.atan2(kp.tgt[0] - p[0], kp.tgt[1] - p[1]); turnA = .28; }
     else if (fd && fd.force) { face = Math.atan2(fd.d[0], fd.d[1]); turnA = .2; }
-    else if (raw > .6 && cont) face = Math.atan2(p[0] - prev.x, p[1] - prev.z);
+    else if (raw > .6 && cont) {
+      face = Math.atan2(P.vx, P.vz);
+      if (bs && !isOwner && !P.gk && !(sc.pov && sc.pov.id === id)) {
+        const off = Math.abs(angDiff(face, angB)), defending = possTeam && possTeam !== id[0];
+        if (off > Math.PI * .58 && speed < (defending ? 4.8 : 2.6)) { face = angB; guard = true; turnA = .14; }          // retrocede de cara
+        else if (off > Math.PI * .3 && speed < (defending ? 4.2 : 2.2)) { face = angB + angDiff(face, angB) * .25; guard = true; turnA = .14; }  // de lado
+      }
+    }
+    else if (inc && u >= inc.t0 - .1 / UD(sc) && angB !== null) { face = angB + clamp(angDiff(attackAng, angB), -.6, .6); turnA = .14; }
     else if (fd) face = Math.atan2(fd.d[0], fd.d[1]);
-    else if (bs) face = Math.atan2(bs.x - p[0], bs.z - p[1]);
+    else if (bs) face = angB;
     else face = id[0] === 'a' ? Math.PI / 2 : -Math.PI / 2;
     const cur = P.g.rotation.y; let d = face - cur; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
     const myActs = actsFor(sc, id), UDs = UD(sc);
     const locked = myActs.some(ac => LOCK.has(ac.type) && (u - ac.t0) * UDs > -.05 && ((u - ac.t0) * UDs < (ac.dur || (GESTO_INFO[ac.type] || [.8])[0]) + (ac.hold || 0)));
     if (!sc.freeze && !locked && !sc.rewind) P.g.rotation.y = cont ? cur + d * turnA : face;
-    // velocidad de giro (para inclinarse en las curvas) y aceleración (para inclinarse al arrancar / frenar)
+    // velocidad de giro (inclinarse en las curvas) y aceleración (inclinarse al arrancar / frenar)
     let omega = 0; if (cont && P.rotPrev !== null) { let dd = P.g.rotation.y - P.rotPrev; while (dd > Math.PI) dd -= 2 * Math.PI; while (dd < -Math.PI) dd += 2 * Math.PI; omega = dd * FPS; }
     P.rotPrev = P.g.rotation.y;
     const acc = cont && P.spPrev !== undefined ? (speed - P.spPrev) * FPS : 0; P.spPrev = speed;
     if (!sc.freeze) { P.lean += (clamp(acc * .045, -.14, .3) - P.lean) * .12; P.bank += (clamp(-omega * speed * .035, -.32, .32) - P.bank) * .2; }
-    const amp = clamp(speed / 6.5, 0, 1) * .85, ph = runPhase[key] ?? P.ph0;
+    // velocidad en ejes del cuerpo: adelante (vF) y de lado (vS, + = hacia su lado +x)
+    const ry = P.g.rotation.y, vF = (P.vx || 0) * Math.sin(ry) + (P.vz || 0) * Math.cos(ry), vS = (P.vx || 0) * Math.cos(ry) - (P.vz || 0) * Math.sin(ry);
+    const amp = clamp(Math.abs(vF) / 6.5, 0, 1) * .85 * (1 - .3 * brake), ampS = clamp(Math.abs(vS) / 3.5, 0, 1), ph = runPhase[key] ?? P.ph0;
     const pose = basePose(amp, ph);
-    // CUERPO VIVO AL CORRER: cadera y hombros giran en sentido contrario (el brazo acompaña a la pierna contraria),
-    // el tronco se balancea sobre la pierna de apoyo, se inclina al acelerar y hacia dentro en las curvas.
+    if (vF < -.3) { pose.lR = -pose.lR * .8; pose.lL = -pose.lL * .8; pose.aR *= .5; pose.aL *= .5; pose.upX = .12; }   // marcha atrás: zancada corta, tronco recto
+    // CUERPO VIVO AL CORRER: cadera y hombros en sentido contrario, balanceo sobre el apoyo, inclinación al acelerar y en curvas
     pose.hipY = -Math.sin(ph) * amp * .17; pose.upY = Math.sin(ph) * amp * .42;
     pose.upZ += Math.cos(ph) * amp * .05; pose.upX += P.lean * .55; pose.tX += P.lean * .35; pose.tZ += P.bank;
-    // tobillo y puntera al correr: empuje con la punta (talón arriba, puntera doblada) y punta arriba al adelantar la pierna
+    pose.hX += -Math.cos(ph * 2) * amp * .05;           // la cabeza compensa el bote de cada zancada
+    // tobillo y puntera al correr: empuje con la punta y punta arriba al adelantar la pierna
     for (const [S1, sg] of [['R', 1], ['L', -1]]) {
       const back = -Math.sin(ph) * sg, fwdSwing = Math.max(0, Math.cos(ph) * sg);
       pose['f' + S1] = amp * (.55 * Math.max(0, back) - .25 * fwdSwing);
       pose['to' + S1] = amp * .9 * Math.pow(Math.max(0, back), 2);
       pose['gc' + S1] = 1 - clamp(amp * 2.2, 0, 1);
     }
-    // parado: posición de espera (rodillas flexionadas, peso que va de un pie a otro, respiración)
+    // PASOS LATERALES (defender de lado): piernas que se abren y se cierran sin cruzarse, cuerpo bajo, brazos abiertos
+    if (ampS > .05) {
+      const spread = ampS * .17 * (1 + Math.sin(ph)), sgS = Math.sign(vS) || 1;
+      pose.lRz += spread; pose.lLz -= spread; pose.kR += .28 * ampS; pose.kL += .28 * ampS; pose.lR -= .1 * ampS; pose.lL -= .1 * ampS;
+      pose.lift -= .07 * ampS - .025 * ampS * Math.abs(Math.sin(ph)); pose.sx = (pose.sx || 0) + .05 * ampS * Math.sin(ph) * sgS;
+      pose.aRz += .35 * ampS; pose.aLz -= .35 * ampS; pose.eR -= .3 * ampS; pose.eL -= .3 * ampS; pose.upX += .15 * ampS;
+      pose.gcR = Math.max(pose.gcR, ampS); pose.gcL = Math.max(pose.gcL, ampS);
+    }
+    if (guard) { pose.kR += .15; pose.kL += .15; pose.upX += .1; pose.lift -= .03; }
+    // frenada fuerte: cuerpo bajo, rodillas dobladas (antes de cambiar de dirección)
+    pose.kR += .3 * brake; pose.kL += .3 * brake; pose.lift -= .05 * brake;
+    // corte brusco a velocidad: la pierna de fuera apoya fuerte, rodillas dobladas
+    const cut = clamp(Math.abs(omega) * speed / 10, 0, 1); pose.kR += .2 * cut; pose.kL += .2 * cut; pose.lift -= .03 * cut;
+    // parado: posición de espera (rodillas flexionadas, peso de un pie a otro, respiración, pies algo abiertos)
     const idle = 1 - clamp(speed / 1.2, 0, 1), w = P.ph0;
     pose.kR += .2 * idle; pose.kL += .2 * idle; pose.lR -= .08 * idle; pose.lL -= .08 * idle; pose.lift -= .035 * idle;
     pose.upX += (.08 + .02 * Math.sin(tA * 2.1 + w)) * idle; pose.tZ += .035 * Math.sin(tA * 1.3 + w) * idle;
+    pose.sx = (pose.sx || 0) + .025 * Math.sin(tA * 1.3 + w) * idle;
     pose.aRz += .1 * idle; pose.aLz -= .1 * idle; pose.eR -= .25 * idle; pose.eL -= .25 * idle;
     pose.hY += .18 * Math.sin(tA * .7 + w * 2) * idle; pose.upY += .08 * Math.sin(tA * .5 + w) * idle;
+    pose.fyR += .14 * idle; pose.fyL += .14 * idle;
     if (P.gk && !sc.pov) {   // portero en guardia: más agachado, piernas abiertas, manos delante a la altura de la cintura
       pose.kR += .35 * idle; pose.kL += .35 * idle; pose.lR -= .2 * idle; pose.lL -= .2 * idle; pose.lift -= .08 * idle;
       pose.lRz -= .12 * idle; pose.lLz += .12 * idle; pose.upX += .18 * idle;
       pose.aR -= .55 * idle; pose.aL -= .55 * idle; pose.eR -= .55 * idle; pose.eL -= .55 * idle; pose.aRz += .15 * idle; pose.aLz -= .15 * idle;
+      // saltito de preparación justo antes de cada tiro a su portería
+      for (const e of (sc.ball || [])) if (e.type === 'shot' && Array.isArray(e.to) && Math.sign(e.to[0]) === Math.sign(p[0])) {
+        const dt = (e.t0 - u) * UD(sc); if (dt > -.12 && dt < .45) { const k = 1 - (dt + .12) / .57, b2 = bell(k);
+          pose.kR += .3 * b2; pose.kL += .3 * b2; pose.lift += -.06 * b2 + .07 * bell(seg(k, .55, 1)); pose.aRz += .2 * b2; pose.aLz -= .2 * b2; }
+      }
     }
-    // DEFENSOR ENCIMA DEL QUE LLEVA EL BALÓN: se pone «en guardia» (bajo, rodillas dobladas, brazos abiertos para
-    // equilibrarse y tocar al rival), como se ve en cualquier partido de fútbol sala.
+    // DEFENSOR ENCIMA DEL QUE LLEVA EL BALÓN: en guardia (bajo, rodillas dobladas, brazos abiertos)
     if (bs && bs.owner && bs.owner[0] !== id[0] && !P.gk) {
-      const op = posAt(sc, bs.owner, u), dd2 = op ? Math.hypot(op[0] - p[0], op[1] - p[1]) : 99;
+      const op = PM[bs.owner] || posAt(sc, bs.owner, u), dd2 = op ? Math.hypot(op[0] - p[0], op[1] - p[1]) : 99;
       const gd = clamp((2.6 - dd2) / 1.2, 0, 1) * (1 - clamp((speed - 4) / 2, 0, 1));
       if (gd > 0) { pose.kR += .38 * gd; pose.kL += .38 * gd; pose.lR -= .12 * gd; pose.lL -= .12 * gd; pose.lift -= .09 * gd; pose.upX += .28 * gd;
         pose.lRz -= .1 * gd; pose.lLz += .1 * gd; pose.aRz += .45 * gd; pose.aLz -= .45 * gd; pose.aR -= .2 * gd; pose.aL -= .2 * gd; pose.eR -= .3 * gd; pose.eL -= .3 * gd; }
     }
-    // la cabeza sigue al balón (con límite de giro del cuello) y mira abajo cuando lo conduce
+    // la cabeza sigue al balón (con límite del cuello) y mira abajo al conducir
     if (bs && !sc.freeze) {
-      const ang = Math.atan2(bs.x - p[0], bs.z - p[1]); let rel = ang - P.g.rotation.y - pose.hipY - pose.upY;
+      let rel = angB - P.g.rotation.y - pose.hipY - pose.upY;
       while (rel > Math.PI) rel -= 2 * Math.PI; while (rel < -Math.PI) rel += 2 * Math.PI;
-      pose.hY += clamp(rel, -1.15, 1.15) * .75; if (bs.owner === id) pose.hX += .3;
+      pose.hY += clamp(rel, -1.15, 1.15) * .75; if (isOwner) pose.hX += .3;
+      // MIRAR ANTES DE RECIBIR: un vistazo por encima del hombro (al lado contrario del balón) antes del pase
+      if (inc) { const dt = (inc.t0 - u) * UD(sc); if (dt > .15 && dt < 1.1) { const k = bell((1.1 - dt) / .95);
+        pose.hY += -Math.sign(rel || 1) * 1.6 * k; pose.upY += -Math.sign(rel || 1) * .25 * k; pose.hX -= .12 * k; } }
     } else pose.hY -= (pose.hipY + pose.upY) * .8;
-    // gestos explícitos (sc.acts) e implícitos (pases/chutes del balón)
+    // CONDUCCIÓN: toque con el pie cuando el balón vuelve a estar a su altura (misma fase que el balón)
     let inGesture = false, kicking = false;
+    if (isOwner && !kp) { const dr = dribbleOf(sc, id, u, bs.since); if (dr && dr.A > .05) {
+      const tf = dr.f > .5 ? dr.f - 1 : dr.f, wT = clamp(1 - Math.abs(tf + .03) / .13, 0, 1) * clamp(dr.A / .2, 0, 1);
+      pose.lR = lerp(pose.lR, -.42, wT); pose.kR = lerp(pose.kR, .3, wT); pose.fR = lerp(pose.fR, .2, wT); pose.fyR = lerp(pose.fyR, .25, wT); pose.gcR *= 1 - wT;
+      pose.hX += .12; pose.upX += .06; if (wT > 0) kicking = true; } }
+    // gestos explícitos (sc.acts) e implícitos (pases/chutes del balón)
     for (const ac of myActs) {
       const D = ac.dur || (GESTO_INFO[ac.type] || [.8])[0];
       let k = (u - ac.t0) * UDs / D;
       if (k < 0) continue;
       if (k > 1) { if (ac.hold && (k - 1) * D < ac.hold) k = 1; else continue; }
       let dir = ac.dir || 1;
-      if (ac.vs) { const rv = posAt(sc, ac.vs, u); if (rv) { const ry = P.g.rotation.y, rx = rv[0] - p[0], rz = rv[1] - p[1], rn = Math.hypot(rx, rz) || 1;
+      if (ac.vs) { const rv = PM[ac.vs] || posAt(sc, ac.vs, u); if (rv) { const rx = rv[0] - p[0], rz = rv[1] - p[1], rn = Math.hypot(rx, rz) || 1;
         const lx = rx * Math.cos(ry) - rz * Math.sin(ry), lz = rx * Math.sin(ry) + rz * Math.cos(ry);
         dir = Math.sign(lx) || 1; pose._rb = clamp(-lz / rn, 0, 1); } }
       const fn = GESTOS[ac.type]; if (fn) { fn(pose, k, dir, tA); inGesture = true; if (ac.kick || ac.type === 'pisar') kicking = true; }
     }
-    // suavizado de la pose: cada articulación persigue su objetivo (sin saltos al empezar o acabar un gesto);
-    // en los golpeos casi sin retardo, para que el pie llegue al balón justo cuando sale
+    // suavizado de la pose (sin saltos); en los golpeos casi sin retardo, para que el pie llegue al balón a tiempo
     if (P.pose && cont && !sc.freeze) {
       const al = kicking ? .85 : inGesture ? .55 : .3;
       for (const kk in pose) pose[kk] = P.pose[kk] + (pose[kk] - P.pose[kk]) * al;
@@ -1010,17 +1132,16 @@ export function frame(i) {
     P.root.rotation.y = pose.hipY;
     P.upper.rotation.set(pose.upX, pose.upY, pose.upZ, 'YXZ');
     P.tilt.rotation.set(pose.tX, pose.spin, pose.tZ); P.tilt.position.y = .95 + pose.lift; P.tilt.position.x = pose.sx || 0;
-    // pie: si está apoyado (gc), se compensa la inclinación de pierna y cuerpo para que la suela quede plana en el suelo
     for (const [i, S1] of [[1, 'R'], [0, 'L']]) {
-      const gcw = pose['gc' + S1], flat = -(pose['l' + S1] + pose['k' + S1] + pose.tX);
+      const gcw = clamp(pose['gc' + S1], 0, 1), flat = -(pose['l' + S1] + pose['k' + S1] + pose.tX);
       P.ankles[i].rotation.set(lerp(0, flat, gcw) + pose['f' + S1], (i ? 1 : -1) * pose['fy' + S1], 0);
       P.toes[i].rotation.x = -pose['to' + S1];
     }
-    P.head.rotation.set(pose.hX, pose.hY, 0);
+    P.head.rotation.set(pose.hX, clamp(pose.hY, -1.6, 1.6), 0);
     for (const lk of (sc.look || [])) if (lk.id === id && u > lk.t0 && u < lk.t1) {
       const k = Math.sin((u - lk.t0) / (lk.t1 - lk.t0) * Math.PI); P.head.rotation.y = k * 1.3 * (lk.dir || 1);
     }
-    P.g.position.set(p[0], Math.abs(Math.sin(ph)) * .05 * amp, p[1]);
+    P.g.position.set(p[0], Math.abs(Math.sin(ph)) * .05 * Math.max(amp, ampS * .6), p[1]);
     lastPos[key] = { x: p[0], z: p[1], si };
   }
   if (bs) {
