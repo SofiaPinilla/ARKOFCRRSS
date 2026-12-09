@@ -170,39 +170,11 @@ function buildStadium() {
     grp.position.set(gx, 0, 0); scene.add(grp);
   }
 
-  // muro + vallas publicitarias (lado lejano)
+  // vallas LED y gradas en U (lado lejano + fondos) con las esquinas redondeadas
   const zWall = -Wd / 2 - 3;
-  const bt = boardTexture(); const bLen = L + 60; boardRepeat = bLen / (2 * BOARD_PANEL_M); bt.repeat.set(boardRepeat, 1); boardTex = bt;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(bLen, .9, .2), [lam(0x111311), lam(0x111311), lam(0x111311), lam(0x111311), new THREE.MeshBasicMaterial({ map: bt, toneMapped: false }), lam(0x111311)]);
-  board.position.set(0, .45, zWall); board.castShadow = true; scene.add(board);
-  // gradas
-  const steps = 6, sw = L + 50;
-  for (let i = 0; i < steps; i++) {
-    const st = new THREE.Mesh(new THREE.BoxGeometry(sw, .55 * (i + 1) + .5, 1.1), lam(i % 2 ? 0x6b7570 : 0x76807a));
-    st.position.set(0, (.55 * (i + 1) + .5) / 2, zWall - 1.2 - i * 1.1); st.receiveShadow = true; scene.add(st);
-  }
-  const roofBack = new THREE.Mesh(new THREE.BoxGeometry(sw, 5, .4), lam(0x5a6460));
-  roofBack.position.set(0, 2.5, zWall - 1.2 - steps * 1.1); scene.add(roofBack);
-  // público
-  const r = rng(11);
-  const n = Math.floor(sw * steps * .9);
-  const bodyG = new THREE.BoxGeometry(.42, .62, .3), headG = new THREE.IcosahedronGeometry(.14, 0);
-  const bodies = new THREE.InstancedMesh(bodyG, lam(0xffffff), n), heads = new THREE.InstancedMesh(headG, lam(0xffffff), n);
-  const pal = [0x3c4a5c, 0x5b4a3e, 0x6e7781, 0x2f3d33, 0x8a7d6b, 0x47505e, 0x9a9e9a, 0x5c3f3f, 0x394a6b, 0xb7b0a2];
-  const skins = [0xe0b48f, 0xc99470, 0x8d5a3b, 0xf0c8a4];
-  const m4 = new THREE.Matrix4(); let k = 0;
-  for (let i = 0; i < steps; i++) {
-    const y = .55 * (i + 1) + .5, z = zWall - 1.2 - i * 1.1;
-    for (let x = -sw / 2 + 1; x < sw / 2 - 1 && k < n; x += .55 + r() * .5) {
-      if (r() < .12) continue;
-      m4.makeTranslation(x + r() * .1, y + .32, z + (r() - .5) * .2); bodies.setMatrixAt(k, m4);
-      bodies.setColorAt(k, new THREE.Color(pal[Math.floor(r() * pal.length)]));
-      m4.makeTranslation(x, y + .78, z); heads.setMatrixAt(k, m4); farHeads.push([x, y + .78, z]);
-      heads.setColorAt(k, new THREE.Color(skins[Math.floor(r() * skins.length)]));
-      k++;
-    }
-  }
-  bodies.count = heads.count = k; scene.add(bodies, heads); addSigns(scene, farHeads, 5);
+  const bt = boardTexture(); boardTex = bt;
+  buildBowl(lam);
+  const r = rng(11), m4 = new THREE.Matrix4();
   // árboles
   const nt = 70, trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.18, .25, 3, 5), lam(0x5a4a3a), nt);
   const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.4, 0), lam(0xffffff), nt);
@@ -222,11 +194,10 @@ function buildStadium() {
     b.position.set(x, h / 2, zWall - 30 - r() * 10); scene.add(b);
   }
   // torres de luz
-  for (const x of [-L / 2 - 4, 0, L / 2 + 4]) {
+  for (const x of [0]) {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(.15, .2, 16, 6), lam(0x8a918c)); p.position.set(x, 8, zWall - 9); scene.add(p);
     const hd = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1, .4), lam(0x5c625e)); hd.position.set(x, 16, zWall - 9); scene.add(hd);
   }
-  buildEndStands(lam);
   if (S.scenes.some(sc => sc.pov)) buildFullStadium(lam);
   // banquillo (lado cercano)
   const bench = new THREE.Mesh(new THREE.BoxGeometry(6, .5, .6), lam(0x8c938e)); bench.position.set(-6, .25, Wd / 2 + 3.2); bench.castShadow = true; scene.add(bench);
@@ -293,18 +264,55 @@ function makeStand(len, steps, seed, lam) {
   return grp;
 }
 
-// Gradas detrás de las dos porterías (también en los 3D normales: el estadio tiene 3 lados de grada;
-// el lado cercano queda libre para el banquillo y para no tapar la cámara). Con sus vallas LED animadas.
-function buildEndStands(lam) {
+// Estadio en U: grada lateral lejana + gradas de fondo detrás de las porterías, unidas por esquinas curvas
+// (cada escalón sigue un rectángulo de esquinas redondeadas). Vallas LED: lateral y fondos se juntan en ángulo
+// recto justo en la esquina, sin cruzarse. El lado cercano queda libre (banquillo, cámara).
+function buildBowl(lam) {
   const { L, Wd } = S.pitch;
-  for (const [sx, seed] of [[1, 33], [-1, 45]]) {
-    const st = makeStand(Wd + 16, 7, seed, lam); st.position.set(sx * (L / 2 + 4), 0, -2); st.rotation.y = -sx * Math.PI / 2; scene.add(st);
-    const len = Wd + 6, t = boardTex.clone(); t.needsUpdate = true; t.repeat.set(len / (2 * BOARD_PANEL_M), 1); boardTexs.push(t);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(len, .9, .2), [lam(0x111311), lam(0x111311), lam(0x111311), lam(0x111311), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }), lam(0x111311)]);
-    b.position.set(sx * (L / 2 + 3), .45, -1); b.rotation.y = -sx * Math.PI / 2; scene.add(b);
-    // esquina lejana: une la grada de fondo con la lateral
-    const w = new THREE.Mesh(new THREE.BoxGeometry(9, 6, 9), lam(0x5f6864)); w.position.set(sx * (L / 2 + 8), 3, -(Wd / 2 + 7)); scene.add(w);
-  }
+  const a = L / 2 + 3, b = Wd / 2 + 3, zN = Wd / 2 + 6, STEPS = 6;
+  const mkBoard = (len, x, z, ry) => {
+    const t = boardTex.clone(); t.needsUpdate = true; t.repeat.set(len / (2 * BOARD_PANEL_M), 1);
+    if (boardTexs.length || x || z) boardTexs.push(t); else { boardTex.repeat.set(len / (2 * BOARD_PANEL_M), 1); }
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(len, .9, .2), [lam(0x111311), lam(0x111311), lam(0x111311), lam(0x111311), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }), lam(0x111311)]);
+    b2.position.set(x, .45, z); b2.rotation.y = ry; b2.castShadow = true; scene.add(b2);
+  };
+  mkBoard(2 * a, 0, -b - .1, 0);                                     // lateral lejana
+  mkBoard(2 * b, a + .1, 0, -Math.PI / 2); mkBoard(2 * b, -a - .1, 0, Math.PI / 2);   // fondos
+  // tramos del camino a la distancia d de la línea de vallas
+  const segs = d => [
+    { l: [-a, -b - d, a, -b - d] },
+    { c: [a, -b, -Math.PI / 2, 0] }, { l: [a + d, -b, a + d, zN] },
+    { c: [-a, -b, -Math.PI / 2, -Math.PI] }, { l: [-a - d, -b, -a - d, zN] },
+  ];
+  const box = (len, h, dep, x, z, phi, col) => { const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, dep), lam(col)); m.position.set(x, h / 2, z); m.rotation.y = phi; m.receiveShadow = true; scene.add(m); };
+  const along = (d, fn, step) => {   // recorre el camino: fn(x, z, phi) cada `step` metros (o por trozos si step es null)
+    for (const sg of segs(d)) {
+      if (sg.l) { const [x0, z0, x1, z1] = sg.l, len = Math.hypot(x1 - x0, z1 - z0), phi = -Math.atan2(z1 - z0, x1 - x0);
+        if (step === null) fn((x0 + x1) / 2, (z0 + z1) / 2, phi, len);
+        else for (let s = step / 2; s < len; s += step * (.85 + .3 * rr())) fn(x0 + (x1 - x0) * s / len, z0 + (z1 - z0) * s / len, phi); }
+      else { const [cx, cz, t0, t1] = sg.c, arc = Math.abs(t1 - t0) * d;
+        const N = step === null ? 14 : Math.max(1, Math.floor(arc / step));
+        for (let k = 0; k < N; k++) { const th = t0 + (t1 - t0) * (k + .5) / N, phi = -(th + Math.PI / 2);
+          fn(cx + d * Math.cos(th), cz + d * Math.sin(th), phi, step === null ? 2 * d * Math.sin(Math.abs(t1 - t0) / N / 2) + .12 : 0); } }
+    }
+  };
+  const rr = rng(11);
+  for (let i = 0; i < STEPS; i++) { const d = 1.2 + i * 1.1, h = .55 * (i + 1) + .5, col = i % 2 ? 0x6b7570 : 0x76807a;
+    along(d, (x, z, phi, len) => box(len, h, 1.12, x, z, phi, col), null); }
+  // muro trasero
+  const dB = 1.2 + STEPS * 1.1 - .3; along(dB, (x, z, phi, len) => box(len, 5, .4, x, z, phi, 0x5a6460), null);
+  // público
+  const pos = [];
+  for (let i = 0; i < STEPS; i++) { const d = 1.2 + i * 1.1, y = .55 * (i + 1) + .5;
+    along(d, (x, z, phi) => { if (rr() > .1) pos.push([x, y, z, phi]); }, .62); }
+  const n = pos.length, bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(.42, .62, .3), lam(0xffffff), n), heads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.14, 0), lam(0xffffff), n);
+  const pal = [0x3c4a5c, 0x5b4a3e, 0x6e7781, 0x2f3d33, 0x8a7d6b, 0x47505e, 0x9a9e9a, 0x5c3f3f, 0x394a6b, 0xb7b0a2, 0xC6FB02, 0xd0d0d0];
+  const skins = [0xe0b48f, 0xc99470, 0x8d5a3b, 0xf0c8a4], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+  pos.forEach(([x, y, z, phi], k) => {
+    q.setFromAxisAngle(up, phi); m4.compose(new THREE.Vector3(x, y + .32, z), q, one); bodies.setMatrixAt(k, m4); bodies.setColorAt(k, new THREE.Color(pal[Math.floor(rr() * pal.length)]));
+    m4.makeTranslation(x, y + .78, z); heads.setMatrixAt(k, m4); heads.setColorAt(k, new THREE.Color(skins[Math.floor(rr() * skins.length)])); farHeads.push([x, y + .78, z]);
+  });
+  scene.add(bodies, heads); addSigns(scene, farHeads, 5);
 }
 function buildFullStadium(lam) {
   const { L, Wd } = S.pitch;
@@ -319,7 +327,7 @@ function buildFullStadium(lam) {
   };
   mkBoard(L + 6, 0, Wd / 2 + 2.6, Math.PI);
   // esquinas: muros y torres de luz
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  for (const sx of [-1, 1]) for (const sz of [1]) {
     const w = new THREE.Mesh(new THREE.BoxGeometry(9, 6, 9), lam(0x5f6864)); w.position.set(sx * (L / 2 + 8), 3, sz * (Wd / 2 + 7)); scene.add(w);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.18, .25, 22, 6), lam(0x8a918c)); pole.position.set(sx * (L / 2 + 8), 11, sz * (Wd / 2 + 7)); scene.add(pole);
     const hd = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, .5), lam(0x5c625e)); hd.position.set(sx * (L / 2 + 8), 22, sz * (Wd / 2 + 7)); hd.lookAt(0, 0, 0); scene.add(hd);
