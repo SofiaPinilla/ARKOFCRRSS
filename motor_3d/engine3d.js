@@ -746,6 +746,7 @@ export function frame(i) {
     const a = sc.cam.smooth ?? .14;                                // suavizado por fotograma (≈0,3 s)
     camState.x += (wantX - camState.x) * a; camState.z += (wantZ - camState.z) * a; camState.k += (zoom - camState.k) * a * .6;
     c.x = camState.x; c.z = camState.z; c.dist *= camState.k; c.h *= camState.k;
+    if (sc.freeze) { const zf = 1 - .16 * ease(u); c.dist *= zf; c.h *= zf; }   // pausa: acercamiento lento a la jugada
   }
   let povEye = null;
   if (sc.pov) povEye = povCamera(sc, u, t, si, bs);
@@ -780,7 +781,7 @@ export function frame(i) {
     const cur = P.g.rotation.y; let d = face - cur; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
     const locked = actsFor(sc, id).some(ac => LOCK.has(ac.type) && (u - ac.t0) * sc.dur > -.05 && ((u - ac.t0) * sc.dur < (ac.dur || (GESTO_INFO[ac.type] || [.8])[0]) + (ac.hold || 0)));
     if (!sc.freeze && !locked) P.g.rotation.y = cont ? cur + d * .16 : face;
-    const amp = clamp(speed / 6.5, 0, 1) * .85, ph = runPhase[key];
+    const amp = clamp(speed / 6.5, 0, 1) * .85, ph = runPhase[key] ?? P.ph0;
     const pose = basePose(amp, ph);
     // parado: posición de espera (rodillas flexionadas, peso que va de un pie a otro, respiración)
     const idle = 1 - clamp(speed / 1.2, 0, 1), w = P.ph0;
@@ -869,7 +870,7 @@ export function frame(i) {
   const vg = ctx.createRadialGradient(W / 2, H * .5, H * .35, W / 2, H * .5, H * .75);
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.38)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
 
-  if (sc.pov) drawPovFx(sc, u, t);
+  if (sc.pov || sc.decisions || sc.freeze) drawPovFx(sc, u, t);
   if (sc.type === 'tip') drawTip(sc, u, t);
   if (sc.type === 'povhook') drawPovHook(sc, u, t);
   if (sc.type === 'hook') drawHook(sc, u, t);
@@ -970,10 +971,12 @@ function drawPovFx(sc, u, t) {
     ctx.fillStyle = LIME; ctx.fillRect(-tw - 76, -17, 10, 34); ctx.fillRect(-tw - 60, -17, 10, 34);
     ctx.fillStyle = '#fff'; ctx.fillText('PAUSA', 2, 3); ctx.restore(); ctx.textAlign = 'left';
   }
-  // marco de "cámara en mano": esquinas y punto REC
+  // marco de "cámara en mano": esquinas (solo POV)
+  if (sc.pov) {
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 6; const m = 34, l = 70;
   for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) { ctx.beginPath(); ctx.moveTo(x, y + sy * l); ctx.lineTo(x, y); ctx.lineTo(x + sx * l, y); ctx.stroke(); }
   ctx.restore();
+  }
   // decisiones A / B
   for (const dc of (sc.decisions || [])) {
     if (u < dc.t0 || u > (dc.t1 ?? 1)) continue;
@@ -981,7 +984,7 @@ function drawPovFx(sc, u, t) {
     const fadeOut = 1 - clamp(((u - (dc.t1 ?? 1)) * sc.dur + .3) / .3, 0, 1);
     ctx.save(); ctx.globalAlpha = fadeOut;
     if (!picked) { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 0, W, H); }
-    const y0 = dc.y ?? 1380;
+    const y0 = dc.y ?? (sc.pov ? 1380 : 1760);
     [['A', dc.a], ['B', dc.b]].forEach(([k, txt], i) => {
       const ki = easeOutBack(clamp((tt - i * .12) / .35, 0, 1)); if (ki <= 0) return;
       const good = dc.pick === k, x = W / 2 + (i ? 255 : -255);
@@ -999,11 +1002,11 @@ function drawPovFx(sc, u, t) {
     // cuenta atrás antes de elegir
     if (!picked && dc.count) {
       const remain = (dc.tPick - u) * sc.dur, n = Math.max(1, Math.ceil(remain)), fr = remain - Math.floor(remain);
-      ctx.save(); ctx.translate(W / 2, 990); const ks = 1 + .35 * Math.pow(fr, 3);
+      ctx.save(); ctx.translate(W / 2, sc.pov ? 990 : 505); const ks = 1 + .35 * Math.pow(fr, 3);
       ctx.beginPath(); ctx.arc(0, 0, 92, 0, 7); ctx.fillStyle = 'rgba(8,10,9,0.9)'; ctx.fill(); ctx.lineWidth = 12; ctx.strokeStyle = LIME;
       ctx.beginPath(); ctx.arc(0, 0, 92, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * fr); ctx.stroke();
       ctx.scale(ks, ks); ctx.font = 'italic 120px Anton'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; strokeText(String(n), 0, 6, LIME, 12); ctx.restore();
-      ctx.save(); ctx.translate(W / 2, 1170); ctx.rotate(-.03); ctx.font = 'italic 66px Anton'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.save(); ctx.translate(W / 2, sc.pov ? 1170 : 665); ctx.rotate(-.03); ctx.font = 'italic 66px Anton'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const q = dc.q || '¿TÚ QUÉ HARÍAS?'; const qw = ctx.measureText(q).width + 60; ctx.transform(1, 0, -.15, 1, 0, 0);
       ctx.fillStyle = LIME; ctx.fillRect(-qw / 2, -46, qw, 92); ctx.strokeStyle = '#000'; ctx.lineWidth = 7; ctx.strokeRect(-qw / 2, -46, qw, 92); ctx.fillStyle = '#000'; ctx.fillText(q, 0, 4); ctx.restore();
     } else if (!picked) { const left = (dc.tPick - u) / (dc.tPick - dc.t0); ctx.lineWidth = 14; ctx.strokeStyle = LIME; ctx.beginPath(); ctx.arc(W / 2, y0 - 200, 46, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left); ctx.stroke();
