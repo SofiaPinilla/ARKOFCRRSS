@@ -9,7 +9,7 @@ DEMO_MOV = {**mk('demo_mov', 'f5', 'a2', B, [
    "ball":[{"type":"hold","id":"a2","t":0},{"type":"pass","from":"a2","to":"a3","t0":.32,"t1":.52}],
    "acts":[{"id":"a3","type":"control","t0":.5}],
    "labels":{"a2":"PASE","a3":"CONTROL"},
-   "cam":{"keys":[{"u":0,**C(-2.5,1,7.5,3.6,yaw=-1.15)},{"u":.45,**C(0,1.5,9,4.2,yaw=-1.0)},{"u":1,**C(3,2,9.5,4.4,yaw=-.75)}],"follow":False}},
+   "cam":{"keys":[{"u":0,**C(0,1,11,6.5)},{"u":1,**C(3,1,11,6.5)}],"lead":.35}},
   {"type":"tip","title":"DE ESPALDAS","sub":["BRAZO, PISA EL BALÓN","Y GÍRATE"],"pos":"prev","me":"a5",
    "facing":{"a5":[{"u":0,"d":[-1,0]},{"u":.6,"d":[1,-.35]}]},
    "moves":[{"id":"a5","to":[11.6,-.2],"t0":.15,"t1":.3},{"id":"a5","to":[14.6,-2.1],"t0":.6,"t1":.82},
