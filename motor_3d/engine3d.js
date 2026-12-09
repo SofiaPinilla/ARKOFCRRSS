@@ -719,8 +719,18 @@ function project(x, y, z) {
 // ---------- frame ----------
 export function frame(i) {
   const t = i / FPS;
-  const [sc, si] = sceneAt(t);
-  const u = clamp((t - sc.start) / sc.dur, 0, 1);
+  const [sc0, si] = sceneAt(t);
+  const uR = clamp((t - sc0.start) / sc0.dur, 0, 1);
+  // REBOBINAR («VOLVAMOS»): la escena anterior hacia atrás y rápida. REPETICIÓN («VELOCIDAD REAL»): una escena
+  // anterior otra vez, a su velocidad real (la explicación con voz va más lenta). Se usa la coreografía de esa escena.
+  let sc = sc0, u = uR;
+  if (sc0.rewind || sc0.replayOf !== undefined) {
+    const src = S.scenes[sc0.rewind ? si - 1 : sc0.replayOf];
+    sc = Object.assign(Object.create(src), { start: sc0.start, dur: sc0.dur, rewind: sc0.rewind, replayOf: sc0.replayOf, noWipe: sc0.noWipe,
+      title: sc0.title ?? src.title, sub: sc0.sub ?? src.sub, subY: sc0.subY ?? src.subY, decisions: sc0.decisions || [], freeze: false,
+      labels: sc0.labels ?? src.labels, arrows: sc0.arrows || [], zones: sc0.zones || [], bubbles: sc0.bubbles || [], beams: sc0.beams || [], goal: sc0.rewind ? [] : src.goal });
+    u = sc0.rewind ? 1 - ease(uR) : (sc0.replayFrom ?? 0) + uR * (1 - (sc0.replayFrom ?? 0));
+  }
   // cámara
   const c = camAt(sc, u);
   const bs = ballState(sc, u, t);
@@ -780,7 +790,7 @@ export function frame(i) {
     else face = id[0] === 'a' ? Math.PI / 2 : -Math.PI / 2;
     const cur = P.g.rotation.y; let d = face - cur; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
     const locked = actsFor(sc, id).some(ac => LOCK.has(ac.type) && (u - ac.t0) * sc.dur > -.05 && ((u - ac.t0) * sc.dur < (ac.dur || (GESTO_INFO[ac.type] || [.8])[0]) + (ac.hold || 0)));
-    if (!sc.freeze && !locked) P.g.rotation.y = cont ? cur + d * .16 : face;
+    if (!sc.freeze && !locked && !sc.rewind) P.g.rotation.y = cont ? cur + d * .16 : face;
     const amp = clamp(speed / 6.5, 0, 1) * .85, ph = runPhase[key] ?? P.ph0;
     const pose = basePose(amp, ph);
     // parado: posición de espera (rodillas flexionadas, peso que va de un pie a otro, respiración)
@@ -832,6 +842,23 @@ export function frame(i) {
   if (me && !sc.pov) { ring.visible = true; ring.position.x = me[0]; ring.position.z = me[1]; const s = 1 + .08 * Math.sin(t * 6); ring.scale.set(s, s, s); } else ring.visible = false;
   // zonas 3D
   for (const z of zoneMeshes) scene.remove(z); zoneMeshes = [];
+  for (const bm of (sc.beams || [])) {
+    if (u < (bm.t0 ?? 0) || u > (bm.t1 ?? 1)) continue;
+    const a = resolvePt(sc, bm.from, u), b = resolvePt(sc, bm.to, u); if (!a || !b) continue;
+    const k = ease(clamp((u - (bm.t0 ?? 0)) * sc.dur / .4, 0, 1));
+    const ex = lerp(a[0], b[0], k), ez = lerp(a[1], b[1], k), dx = ex - a[0], dz = ez - a[1], L2 = Math.hypot(dx, dz) || 1;
+    const nx = -dz / L2, nz = dx / L2, w0 = (bm.w0 ?? .25) / 2, w1 = (bm.w1 ?? 1.4) / 2 * k;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([a[0] + nx * w0, .03, a[1] + nz * w0, a[0] - nx * w0, .03, a[1] - nz * w0, ex - nx * w1, .03, ez - nz * w1, ex + nx * w1, .03, ez + nz * w1], 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+    geo.setAttribute('alpha', new THREE.Float32BufferAttribute([.65, .65, .12, .12], 1));
+    geo.setIndex([0, 1, 2, 0, 2, 3]);
+    const col = new THREE.Color(bm.color || '#ffffff');
+    const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { c: { value: col } },
+      vertexShader: 'attribute float alpha; varying float va; void main(){ va = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 c; varying float va; void main(){ gl_FragColor = vec4(c, va); }' });
+    const m = new THREE.Mesh(geo, mat); scene.add(m); zoneMeshes.push(m);
+  }
   for (const z of (sc.zones || [])) {
     if (u < z.t0 || u > (z.t1 ?? 1)) continue;
     const k = clamp((u - z.t0) * sc.dur / .4, 0, 1);
@@ -870,7 +897,8 @@ export function frame(i) {
   const vg = ctx.createRadialGradient(W / 2, H * .5, H * .35, W / 2, H * .5, H * .75);
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.38)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
 
-  if (sc.pov || sc.decisions || sc.freeze) drawPovFx(sc, u, t);
+  if (sc.rewind || sc.replayOf !== undefined) drawReplayFx(sc, u, t);
+  if (sc.pov || (sc.decisions && sc.decisions.length) || sc.freeze) drawPovFx(sc, u, t);
   if (sc.type === 'tip') drawTip(sc, u, t);
   if (sc.type === 'povhook') drawPovHook(sc, u, t);
   if (sc.type === 'hook') drawHook(sc, u, t);
@@ -959,6 +987,22 @@ function updateFpArms(sc, u, t, amp) {
   }
 }
 
+function drawReplayFx(sc, u, t) {
+  const chip = (txt, icon) => {
+    ctx.save(); ctx.translate(W - 60, 290); ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.font = 'italic 800 44px "Barlow Condensed"';
+    const tw = ctx.measureText(txt).width; ctx.fillStyle = 'rgba(8,10,9,0.9)'; rrect(-tw - 100, -34, tw + 124, 68, 12); ctx.fill(); ctx.strokeStyle = LIME; ctx.lineWidth = 4; ctx.stroke();
+    ctx.fillStyle = LIME; ctx.beginPath();
+    if (icon === 'rew') { for (const o of [0, 26]) { ctx.moveTo(-tw - 50 - o, -17); ctx.lineTo(-tw - 76 - o, 0); ctx.lineTo(-tw - 50 - o, 17); } }
+    else { ctx.moveTo(-tw - 80, -17); ctx.lineTo(-tw - 52, 0); ctx.lineTo(-tw - 80, 17); }
+    ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(txt, 2, 3); ctx.restore(); ctx.textAlign = 'left';
+  };
+  if (sc.rewind) {   // efecto de cinta rebobinando: líneas, desplazamiento y tinte frío
+    ctx.save(); ctx.globalAlpha = .18; ctx.fillStyle = '#9fd8ff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = .22; ctx.fillStyle = '#000';
+    for (let y = (t * 900) % 9; y < H; y += 9) ctx.fillRect(0, y, W, 3);
+    ctx.globalAlpha = .55; ctx.fillStyle = '#fff'; const by = (t * 1400) % H; ctx.fillRect(0, by, W, 14); ctx.fillRect(0, (by + H * .55) % H, W, 6);
+    ctx.restore(); chip('VOLVAMOS', 'rew');
+  } else chip('VELOCIDAD REAL', 'play');
+}
 function drawPovFx(sc, u, t) {
   if (sc.freeze) {   // pausa: bordes lima que laten, barras de cine y distintivo de PAUSA
     const pl = .5 + .5 * Math.sin(u * sc.dur * Math.PI * 2);

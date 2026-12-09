@@ -106,6 +106,14 @@ def build_audio(spec, wav_out):
     for j, d in enumerate(durs[:-1]):
         start += d; i = int((start - .25) * SR)
         if not spec['scenes'][j + 1].get('noWipe'): mix[i:i + len(w)] += w[:len(mix) - i] * .5
+    # sonido de cinta rebobinando en las escenas «VOLVAMOS»
+    start = 0
+    for j, d in enumerate(durs):
+        if spec['scenes'][j].get('rewind'):
+            L = int(min(d, 1.6) * SR); tt = np.arange(L) / SR; f = 900 - 500 * tt / max(tt[-1], .01)
+            rw = (np.sign(np.sin(2 * np.pi * np.cumsum(f) / SR)) * .5 + np.random.randn(L) * .25) * np.exp(-((tt - tt[-1] / 2) ** 2) / (2 * (tt[-1] / 2.5) ** 2))
+            i = int(start * SR); mix[i:i + L] += (rw.astype(np.float32) * .18)[:max(0, min(L, len(mix) - i))]
+        start += d
     # tic-tac de la cuenta atrás en las pausas
     start = 0
     for j, d in enumerate(durs):
