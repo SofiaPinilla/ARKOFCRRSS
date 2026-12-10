@@ -140,6 +140,214 @@ V['f5_30_errores'] = dict(sport='f5',
       ev=[bub('y4', '¡SOLO, SOLO!', 0.08, 0.35), pas('y2', 'y4', 0.42, 0.2), drib('y4', [0.70, 0.22], 0.65, 0.25)]),
   ])
 
+# =====================  13–20/12 (temas inspirados en lo más viral de Tuki, con nuestro estilo)  =====================
+# ---------- D 13/12 20:30 · F7 · Engáñale con la mirada ----------
+V['f7_26_mirada'] = dict(
+  hook=["¿SACAS EL BALÓN", "Y TE LO LEEN?", "¡ENGAÑA CON LA MIRADA!"],
+  hook_voice="¿Sacas el balón desde atrás... y siempre te lo leen? ¡Engáñales con la mirada!",
+  tts=["[excited] ¿Sacas el balón desde atrás... y siempre te lo leen? ¡Engáñales con la MIRADA!",
+       "[energetic] Uno: si miras al compañero antes de pasar, el rival se ANTICIPA.",
+       "[energetic] Dos: mira a un lado... y pásala al OTRO. El rival se va donde miras.",
+       "[energetic] Tres: y si te la devuelven, de PRIMERAS, sin dejar que te encimen."],
+  scenes=[
+    S("1 · MIRAS AL QUE PASAS", ["SI MIRAS A QUIEN SE LA DAS,", "EL RIVAL SE ANTICIPA"],
+      "Uno: si miras al compañero antes de pasar, el rival se ANTICIPA.",
+      ball='y2', focus=('y2', 'TÚ'), pos={'r6': [0.70, 0.62], 'r5': [0.36, 0.60]},
+      ev=[bub('y2', '¡LE MIRA!', 0.06, 0.3), ghost('y2', 'y4', 0.1, None, 'bad'), run('r6', [0.74, 0.74], 0.3, 0.2),
+          cut('y2', 'y4', [0.72, 0.765], 0.42, 0.14), tag('r6', 'SE ANTICIPA', 0.62)]),
+    S("2 · MIRA AL OTRO LADO", ["MIRA A UN LADO...", "Y PÁSALA AL OTRO"],
+      "Dos: mira a un lado... y pásala al OTRO. El rival se va donde miras.",
+      ball='y2', focus=('y2', 'TÚ'), pos={'r6': [0.70, 0.62], 'r5': [0.36, 0.60]},
+      ev=[bub('y2', 'MIRO AQUÍ...', 0.05, 0.3), run('r6', [0.76, 0.72], 0.18, 0.25), run('r5', [0.5, 0.66], 0.2, 0.25),
+          pas('y2', 'y3', 0.5, 0.17), tag('y3', 'SOLO', 0.7)]),
+    S("3 · Y DE PRIMERAS", ["SI TE LA DEVUELVEN,", "¡DE PRIMERAS Y FUERA!"],
+      "Tres: y si te la devuelven, de PRIMERAS, sin dejar que te encimen.",
+      ball='y3', focus=('y2', 'TÚ'), pos={'y3': [0.18, 0.72], 'r7': [0.5, 0.62], 'r5': [0.30, 0.58]},
+      ev=[pas('y3', 'y2', 0.06, 0.15), run('r7', [0.5, 0.74], 0.12, 0.25), pas('y2', 'y6', 0.3, 0.17),
+          tag('y2', 'DE PRIMERAS', 0.45), drib('y6', [0.72, 0.42], 0.55, 0.3)]),
+  ])
+
+# ---------- L 14/12 20:30 · F7 · Córner: primer palo, segundo palo o en corto ----------
+CORNER = {'y4': [0.03, 0.02], 'y7': [0.42, 0.20], 'y6': [0.56, 0.22], 'y5': [0.40, 0.32], 'y3': [0.22, 0.40], 'y2': [0.55, 0.55],
+          'r1': [0.5, 0.03], 'r2': [0.44, 0.10], 'r3': [0.58, 0.11], 'r5': [0.50, 0.17], 'r6': [0.36, 0.17], 'r4': [0.62, 0.26], 'r7': [0.5, 0.40]}
+V['f7_27_corner'] = dict(
+  hook=["¿EN TUS CÓRNERS", "NUNCA PASA NADA?", "¡TRES OPCIONES!"],
+  hook_voice="¿En tus córners nunca pasa nada? ¡Tienes tres opciones!",
+  tts=["[excited] ¿En tus córners nunca pasa NADA? ¡Tienes tres opciones!",
+       "[energetic] Uno: primer palo. Uno entra FUERTE y la peina hacia dentro.",
+       "[energetic] Dos: segundo palo. Centro pasado, donde NADIE mira.",
+       "[energetic] Tres: en corto. Se la das al que se acerca... y centras con MEJOR ángulo."],
+  scenes=[
+    S("1 · PRIMER PALO", ["UNO ATACA EL PRIMER PALO", "Y LA PEINA"],
+      "Uno: primer palo. Uno entra FUERTE y la peina hacia dentro.",
+      ball='y4', focus=('y7', 'TÚ'), pos=CORNER,
+      ev=[run('y7', [0.38, 0.07], 0.05, 0.25), run('y6', [0.55, 0.08], 0.1, 0.25), pas('y4', 'y7', 0.3, 0.14),
+          tag('y7', 'LA PEINA', 0.42), pas('y7', 'y6', 0.46, 0.1), shot('y6', 0.62, 0.56), goal(0.74)]),
+    S("2 · SEGUNDO PALO", ["CENTRO AL SEGUNDO PALO,", "DONDE NADIE MIRA"],
+      "Dos: segundo palo. Centro pasado, donde NADIE mira.",
+      ball='y4', focus=('y6', 'TÚ'), pos=CORNER,
+      ev=[zone([0.68, 0.08], 'NADIE MIRA', 0.08, 0.45, 0.07, 'lime'), run('y6', [0.68, 0.08], 0.1, 0.3),
+          run('y7', [0.40, 0.07], 0.1, 0.25), pas('y4', 'y6', 0.32, 0.2), shot('y6', 0.58, 0.6), goal(0.7)]),
+    S("3 · EN CORTO", ["EN CORTO AL QUE SE ACERCA", "Y CENTRA CON MEJOR ÁNGULO"],
+      "Tres: en corto. Se la das al que se acerca... y centras con MEJOR ángulo.",
+      ball='y4', focus=('y5', 'TÚ'), pos=CORNER,
+      ev=[run('y5', [0.12, 0.08], 0.04, 0.22), pas('y4', 'y5', 0.28, 0.12), drib('y5', [0.22, 0.11], 0.42, 0.15),
+          run('y7', [0.47, 0.09], 0.4, 0.2), pas('y5', 'y7', 0.62, 0.15), tag('y7', 'MEJOR ÁNGULO', 0.78)]),
+  ])
+
+# ---------- M 15/12 20:30 · F5 · Portero: sal cuando todavía conduce ----------
+V['f5_34_portero_sal'] = dict(sport='f5',
+  hook=["PORTERO:", "¿SALES TARDE?", "¡SAL ANTES!"],
+  hook_voice="Portero: ¿sales siempre tarde al uno contra uno? ¡Sal antes!",
+  tts=["[excited] Portero: ¿sales siempre TARDE al uno contra uno? ¡Sal antes!",
+       "[energetic] Uno: si esperas a que frene y levante la cabeza... te regatea o te la PICA.",
+       "[energetic] Dos: sal mientras todavía CONDUCE, cuando se le separa el balón del pie.",
+       "[energetic] Tres: y al llegar, bajo y abierto. ¡Hazte GRANDE!"],
+  scenes=[
+    S("1 · SI SALES TARDE", ["SI ESPERAS A QUE FRENE,", "TE REGATEA O TE LA PICA"],
+      "Uno: si esperas a que frene y levante la cabeza... te regatea o te la PICA.",
+      ball='r5', focus=('y1', 'TÚ'), pos={'r5': [0.5, 0.52], 'y2': [0.62, 0.62]},
+      ev=[drib('r5', [0.5, 0.80], 0.04, 0.34, 'rrun'), run('y2', [0.58, 0.72], 0.08, 0.3), run('y1', [0.5, 0.87], 0.42, 0.12),
+          tag('y1', 'TARDE', 0.5), pas('r5', [0.53, 1.02], 0.6, 0.12), zone([0.53, 0.97], 'GOL', 0.7, 0.3, 0.06, 'red')]),
+    S("2 · SAL MIENTRAS CONDUCE", ["SAL MIENTRAS CONDUCE,", "CON EL BALÓN SEPARADO"],
+      "Dos: sal mientras todavía CONDUCE, cuando se le separa el balón del pie.",
+      ball='r5', focus=('y1', 'TÚ'), pos={'r5': [0.5, 0.52], 'y2': [0.62, 0.62]},
+      ev=[drib('r5', [0.5, 0.72], 0.04, 0.34, 'rrun'), run('y2', [0.58, 0.70], 0.08, 0.3), run('y1', [0.5, 0.77], 0.2, 0.2),
+          tag('y1', '¡AHORA!', 0.24), pas('r5', 'y1', 0.42, 0.07), tag('r5', 'SIN TIEMPO', 0.6)]),
+    S("3 · HAZTE GRANDE", ["BAJO Y ABIERTO:", "¡HAZTE GRANDE!"],
+      "Tres: y al llegar, bajo y abierto. ¡Hazte GRANDE!",
+      ball='r5', focus=('y1', 'TÚ'), pos={'r5': [0.5, 0.70], 'y1': [0.5, 0.82], 'y2': [0.6, 0.66]},
+      ev=[zone([0.5, 0.835], 'GRANDE', 0.1, 0.6, 0.1, 'lime'), cut('r5', [0.58, 1.02], [0.52, 0.83], 0.45, 0.1),
+          tag('y1', '¡PARADA!', 0.62)]),
+  ])
+
+# ---------- X 16/12 20:30 · F7 · La contra 3 contra 2 ----------
+CONTRA_R = {'r4': [0.78, 0.50], 'r5': [0.44, 0.52], 'r6': [0.62, 0.55], 'r7': [0.32, 0.62]}
+V['f7_28_contra_3v2'] = dict(
+  hook=["¿ROBÁIS EN MEDIO", "Y SOIS TRES CONTRA DOS?", "¡ASÍ SE MATA!"],
+  hook_voice="¿Robáis en el medio y sois tres contra dos? ¡Así se mata la contra!",
+  tts=["[excited] ¿Robáis en el medio y sois tres contra DOS? ¡Así se mata la contra!",
+       "[energetic] Uno: el primer pase, FUERA. A la banda, donde está el espacio.",
+       "[energetic] Dos: el que pasa no se para. ¡Ataca el CENTRO del área!",
+       "[energetic] Tres: el tercero llega de cara. ¡Pase ATRÁS... y gol!"],
+  scenes=[
+    S("1 · PRIMER PASE, FUERA", ["EL PRIMER PASE,", "A LA BANDA"],
+      "Uno: el primer pase, FUERA. A la banda, donde está el espacio.",
+      ball='y5', focus=('y5', 'TÚ'), pos={'y5': [0.5, 0.56], 'y6': [0.82, 0.54], 'y7': [0.22, 0.52], 'r2': [0.42, 0.30], 'r3': [0.60, 0.30],
+                                         'r5': [0.45, 0.66], 'r6': [0.6, 0.68], 'r4': [0.85, 0.7], 'r7': [0.3, 0.72]},
+      ev=[zone([0.86, 0.32], 'ESPACIO', 0.05, 0.45, 0.08, 'lime'), run('y6', [0.85, 0.42], 0.05, 0.25), pas('y5', 'y6', 0.25, 0.18),
+          drib('y6', [0.86, 0.28], 0.48, 0.35), run('r3', [0.7, 0.28], 0.5, 0.3)]),
+    S("2 · ATACA EL CENTRO", ["EL QUE PASA ATACA", "EL CENTRO DEL ÁREA"],
+      "Dos: el que pasa no se para. ¡Ataca el CENTRO del área!",
+      ball='y6', focus=('y5', 'TÚ'), pos={'y6': [0.86, 0.30], 'y5': [0.5, 0.46], 'y7': [0.24, 0.44], 'r2': [0.48, 0.22], 'r3': [0.70, 0.26], **CONTRA_R},
+      ev=[run('y5', [0.52, 0.13], 0.05, 0.4), run('r2', [0.52, 0.16], 0.15, 0.35), run('r3', [0.8, 0.24], 0.1, 0.3),
+          drib('y6', [0.86, 0.2], 0.1, 0.35), tag('y5', 'AL CENTRO', 0.35), tag('r2', 'LE SIGUE', 0.6)]),
+    S("3 · PASE ATRÁS", ["EL TERCERO LLEGA DE CARA:", "¡PASE ATRÁS Y GOL!"],
+      "Tres: el tercero llega de cara. ¡Pase ATRÁS... y gol!",
+      ball='y6', focus=('y7', 'TÚ'), pos={'y6': [0.86, 0.2], 'y5': [0.52, 0.13], 'y7': [0.28, 0.40], 'r2': [0.52, 0.16], 'r3': [0.8, 0.24], **CONTRA_R},
+      ev=[run('y7', [0.44, 0.25], 0.04, 0.32), pas('y6', 'y7', 0.36, 0.18), tag('y7', 'DE CARA', 0.5), shot('y7', 0.6, 0.42), goal(0.72)]),
+  ])
+
+# ---------- J 17/12 20:30 · F5 · Te sigue tu marca: frena y pídela ----------
+V['f5_35_frena_pidela'] = dict(sport='f5',
+  hook=["¿TE DESMARCAS", "Y TE SIGUEN PEGADO?", "¡FRENA Y PÍDELA!"],
+  hook_voice="¿Te desmarcas y tu marca te sigue pegado? ¡Frena y pídela!",
+  tts=["[excited] ¿Te desmarcas y tu marca te sigue PEGADO? ¡Frena y pídela!",
+       "[energetic] Uno: picas al espacio... y te sigue pegado. El pase no SALE.",
+       "[energetic] Dos: frena en SECO. Él sigue corriendo hacia atrás.",
+       "[energetic] Tres: pídela. La recibes solo... ¡y de CARA!"],
+  scenes=[
+    S("1 · TE SIGUE", ["PICAS AL ESPACIO...", "Y TE SIGUE PEGADO"],
+      "Uno: picas al espacio... y te sigue pegado. El pase no SALE.",
+      ball='y2', focus=('y4', 'TÚ'), pos={'y4': [0.82, 0.58], 'r4': [0.78, 0.52]},
+      ev=[run('y4', [0.83, 0.30], 0.05, 0.35), run('r4', [0.80, 0.27], 0.09, 0.35), tag('r4', 'PEGADO', 0.45),
+          ghost('y2', 'y4', 0.55, [0.8, 0.4], 'bad')]),
+    S("2 · FRENA EN SECO", ["FRENA EN SECO:", "ÉL SIGUE CORRIENDO"],
+      "Dos: frena en SECO. Él sigue corriendo hacia atrás.",
+      ball='y2', focus=('y4', 'TÚ'), pos={'y4': [0.83, 0.50], 'r4': [0.80, 0.46]},
+      ev=[run('y4', [0.83, 0.40], 0.02, 0.16), run('r4', [0.80, 0.22], 0.05, 0.4), tag('y4', '¡FRENA!', 0.2), tag('r4', 'SIGUE', 0.55)]),
+    S("3 · ¡PÍDELA!", ["LA RECIBES SOLO", "¡Y DE CARA!"],
+      "Tres: pídela. La recibes solo... ¡y de CARA!",
+      ball='y2', focus=('y4', 'TÚ'), pos={'y4': [0.83, 0.40], 'r4': [0.80, 0.22]},
+      ev=[bub('y4', '¡AQUÍ!', 0.04, 0.3), pas('y2', 'y4', 0.3, 0.2), tag('y4', 'DE CARA', 0.52), drib('y4', [0.62, 0.22], 0.6, 0.3)]),
+  ])
+
+# ---------- V 18/12 20:30 · F7 · Defender al de banda ----------
+BANDA = {'y3': [0.18, 0.66], 'r6': [0.14, 0.56], 'r5': [0.42, 0.44], 'y5': [0.36, 0.54]}
+V['f7_29_defender_banda'] = dict(
+  hook=["¿EL EXTREMO RIVAL", "TE GANA SIEMPRE?", "¡NO TE PEGUES!"],
+  hook_voice="¿El extremo rival te gana siempre la espalda? ¡No te pegues tanto!",
+  tts=["[excited] ¿El extremo rival te gana SIEMPRE la espalda? ¡No te pegues tanto!",
+       "[energetic] Uno: si te pegas DEMASIADO, se la pican a la espalda y te gana.",
+       "[energetic] Dos: a un metro, siempre ENTRE él y tu portería.",
+       "[energetic] Tres: cuando la recibe... ¡ahora sí, ENCIMA! Que no pueda girarse."],
+  scenes=[
+    S("1 · SI TE PEGAS", ["DEMASIADO CERCA:", "TE GANA LA ESPALDA"],
+      "Uno: si te pegas DEMASIADO, se la pican a la espalda y te gana.",
+      ball='r5', focus=('y3', 'TÚ'), pos=dict(BANDA, y3=[0.16, 0.58]),
+      ev=[tag('y3', 'PEGADO', 0.08), run('r6', [0.12, 0.80], 0.25, 0.32), pas('r5', [0.12, 0.80], 0.3, 0.28),
+          run('y3', [0.15, 0.72], 0.34, 0.32), tag('r6', 'TE GANA', 0.66)]),
+    S("2 · A UN METRO", ["A UN METRO,", "ENTRE ÉL Y TU PORTERÍA"],
+      "Dos: a un metro, siempre ENTRE él y tu portería.",
+      ball='r5', focus=('y3', 'TÚ'), pos=BANDA,
+      ev=[zone([0.16, 0.62], '1 METRO', 0.08, 0.4, 0.06, 'lime'), run('r6', [0.12, 0.80], 0.4, 0.3),
+          pas('r5', [0.12, 0.80], 0.45, 0.28), run('y3', [0.13, 0.79], 0.45, 0.22), tag('y3', 'LLEGAS ANTES', 0.75)]),
+    S("3 · ¡AHORA ENCIMA!", ["CUANDO LA RECIBE,", "¡ENCIMA, QUE NO GIRE!"],
+      "Tres: cuando la recibe... ¡ahora sí, ENCIMA! Que no pueda girarse.",
+      ball='r5', focus=('y3', 'TÚ'), pos=BANDA,
+      ev=[pas('r5', 'r6', 0.12, 0.18), run('y3', [0.15, 0.605], 0.3, 0.12), tag('r6', 'NO GIRA', 0.48), pas('r6', 'r5', 0.62, 0.2)]),
+  ])
+
+# ---------- S 19/12 20:30 · F5 · Tipos de porteros de pachanga (humor) ----------
+V['f5_36_porteros_pachanga'] = dict(sport='f5',
+  hook=["TIPOS DE PORTEROS", "DE PACHANGA", "¿CUÁL ERES TÚ?"],
+  hook_voice="Tipos de porteros de pachanga. ¿Cuál eres tú?",
+  tts=["[excited] Tipos de porteros de PACHANGA. ¿Cuál eres tú?",
+       "[energetic] Uno: el que no sale de la línea ni aunque le PAGUEN.",
+       "[energetic] Dos: el que se sube a rematar... y le meten gol desde MEDIO campo.",
+       "[energetic] Tres: el que siempre la pega arriba... y FUERA. ¡Comenta cuál eres!"],
+  scenes=[
+    S("1 · EL QUE NO SALE", ["NO SALE DE LA LÍNEA", "NI AUNQUE LE PAGUEN"],
+      "Uno: el que no sale de la línea ni aunque le PAGUEN.",
+      ball='y5', focus=('r1', 'ÉL'), pos={'y5': [0.5, 0.40], 'r2': [0.62, 0.36]},
+      ev=[drib('y5', [0.5, 0.14], 0.04, 0.38), tag('r1', 'NI SE MUEVE', 0.3), shot('y5', 0.5, 0.42), goal(0.62)]),
+    S("2 · EL LÍBERO", ["SE SUBE A REMATAR...", "Y GOL DESDE MEDIO CAMPO"],
+      "Dos: el que se sube a rematar... y le meten gol desde MEDIO campo.",
+      ball='r2', focus=('y1', 'ÉL'), pos={'y1': [0.48, 0.30], 'r2': [0.5, 0.26], 'y2': [0.6, 0.5]},
+      ev=[bub('y1', '¡VOY!', 0.02, 0.2), pas('r2', [0.5, 1.02], 0.22, 0.42), run('y1', [0.5, 0.62], 0.28, 0.45), tag('y1', '¿Y AHORA?', 0.5)]),
+    S("3 · EL QUE LA PEGA", ["SIEMPRE LA PEGA ARRIBA...", "Y FUERA"],
+      "Tres: el que siempre la pega arriba... y FUERA. ¡Comenta cuál eres!",
+      ball='y1', focus=('y1', 'ÉL'),
+      ev=[pas('y1', [1.06, 0.22], 0.15, 0.35), tag('y1', 'FUERA', 0.55), bub('y2', '¡OTRA VEZ!', 0.6, 0.3)]),
+  ])
+
+# ---------- D 20/12 20:30 · F7 · El pase al que pica ----------
+PICA = {'y5': [0.44, 0.50], 'y7': [0.56, 0.30], 'r2': [0.52, 0.24], 'r3': [0.70, 0.27], 'r4': [0.3, 0.27], 'r5': [0.4, 0.42]}
+V['f7_30_pase_al_que_pica'] = dict(
+  hook=["¿TU COMPAÑERO PICA", "Y LE LLEGA ATRÁS?", "¡PÁSALA POR DELANTE!"],
+  hook_voice="¿Tu compañero pica al espacio y el pase le llega atrás? ¡Pásala por delante!",
+  tts=["[excited] ¿Tu compañero pica al espacio y el pase le llega ATRÁS? ¡Pásala por delante!",
+       "[energetic] Uno: si se la das al pie, tiene que FRENAR... y le alcanzan.",
+       "[energetic] Dos: pásala al ESPACIO. Donde va a estar, no donde está.",
+       "[energetic] Tres: y con el peso JUSTO: que no tenga que frenar, ni le llegue al portero."],
+  scenes=[
+    S("1 · PASE AL PIE", ["SI SE LA DAS AL PIE,", "TIENE QUE FRENAR"],
+      "Uno: si se la das al pie, tiene que FRENAR... y le alcanzan.",
+      ball='y5', focus=('y7', 'TÚ'), pos=PICA,
+      ev=[run('y7', [0.63, 0.15], 0.04, 0.3), pas('y5', [0.57, 0.27], 0.12, 0.25), run('y7', [0.58, 0.24], 0.38, 0.14),
+          tag('y7', 'FRENA', 0.5), run('r2', [0.6, 0.22], 0.36, 0.2), tag('r2', 'LE ALCANZA', 0.66)]),
+    S("2 · AL ESPACIO", ["PÁSALA AL ESPACIO,", "DONDE VA A ESTAR"],
+      "Dos: pásala al ESPACIO. Donde va a estar, no donde está.",
+      ball='y5', focus=('y7', 'TÚ'), pos=PICA,
+      ev=[zone([0.66, 0.11], 'ESPACIO', 0.05, 0.5, 0.07, 'lime'), run('y7', [0.66, 0.11], 0.08, 0.38), run('r2', [0.6, 0.16], 0.1, 0.4),
+          pas('y5', [0.66, 0.11], 0.14, 0.32), tag('y7', 'SIN FRENAR', 0.62)]),
+    S("3 · CON PESO", ["NI MUY FUERTE NI FLOJA:", "QUE NO TENGA QUE FRENAR"],
+      "Tres: y con el peso JUSTO: que no tenga que frenar, ni le llegue al portero.",
+      ball='y5', focus=('y7', 'TÚ'), pos=PICA,
+      ev=[ghost('y5', [0.72, 0.02], 0.04, None, 'bad'), run('y7', [0.64, 0.12], 0.3, 0.32), run('r2', [0.59, 0.17], 0.32, 0.3),
+          pas('y5', 'y7', 0.34, 0.28), shot('y7', 0.72, 0.6), goal(0.84)]),
+  ])
+
 for k, v in V.items():
     v['id'] = k
     v['cta_voice'] = CTA_F5 if v.get('sport') == 'f5' else CTA_F7

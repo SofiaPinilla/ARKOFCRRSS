@@ -5,6 +5,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from specs3d import F5, F7, DEMO, F7POS, F5_25, F5_26, F5_27
 from specs_pov import POV01
 from specs_dic3d import V as VD3
+from specs_1320 import V as V1320
+VD3 = {**VD3, **V1320}
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SR = 44100; FPS = 30
