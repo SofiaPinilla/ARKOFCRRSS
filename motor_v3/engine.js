@@ -399,8 +399,10 @@ function drawHook(t, seg) {
     const sb = fitFont(box, 'Anton', 128, 760);
     ctx.font = `${sb}px Anton`; const bw = ctx.measureText(box).width + 90, bh = sb * 1.18;
     ctx.save(); ctx.translate(530, yb); ctx.rotate(-0.035); const sc = backOut(k3); ctx.scale(sc, sc);
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.moveTo(-bw / 2 + 30 + 8, -bh / 2 + 10); ctx.lineTo(bw / 2 + 8, -bh / 2 + 10); ctx.lineTo(bw / 2 - 30 + 8, bh / 2 + 10); ctx.lineTo(-bw / 2 + 8, bh / 2 + 10); ctx.fill();
-    ctx.fillStyle = LIME; ctx.beginPath(); ctx.moveTo(-bw / 2 + 30, -bh / 2); ctx.lineTo(bw / 2, -bh / 2); ctx.lineTo(bw / 2 - 30, bh / 2); ctx.lineTo(-bw / 2, bh / 2); ctx.fill();
+    // con tildes o Ñ en mayúscula, la caja crece hacia arriba para que el acento (negro) no se pierda sobre la franja negra
+    const acc = /[ÁÉÍÓÚÑÜ]/.test(box) ? sb * 0.2 : 0, top = -bh / 2 - acc;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.moveTo(-bw / 2 + 30 + 8, top + 10); ctx.lineTo(bw / 2 + 8, top + 10); ctx.lineTo(bw / 2 - 30 + 8, bh / 2 + 10); ctx.lineTo(-bw / 2 + 8, bh / 2 + 10); ctx.fill();
+    ctx.fillStyle = LIME; ctx.beginPath(); ctx.moveTo(-bw / 2 + 30, top); ctx.lineTo(bw / 2, top); ctx.lineTo(bw / 2 - 30, bh / 2); ctx.lineTo(-bw / 2, bh / 2); ctx.fill();
     anton(box, 0, 4, sb, BLACK, 0, 'center', -0.18, false);
     ctx.restore();
   }
